@@ -272,15 +272,15 @@ class EventDrivenChunkProcessingServiceImplIT extends AbstractIntegrationTest {
                                                         MappingMetadataService mappingMetadataService) {
     var recordsPublishingService = new RecordsPublishingServiceImpl(jobExecutionService,
       new DataImportPayloadContextBuilderImpl(marcRecordAnalyzer), kafkaConfig, emptyList());
+    var keyGenerator = new DistributionKeyGenerator(10);
     var changeEngineService = new ChangeEngineServiceImpl(jobExecutionSourceChunkDao, jobExecutionService,
       marcRecordAnalyzer, new HrIdFieldServiceImpl(), recordsPublishingService, mappingMetadataService,
       new JobProfileSnapshotValidationServiceImpl(), kafkaConfig,
       new FieldModificationServiceImpl(mappingParametersProvider),
       new IncomingRecordServiceImpl(new IncomingRecordDaoImpl(postgresClientFactory)),
-      new ConsortiumDataCache(serviceVertx), serviceVertx);
+      new MarcHoldingsVerifier(new ConsortiumDataCache(serviceVertx), kafkaConfig, keyGenerator, 100),
+      keyGenerator, new JobExecutionStatusCache(), serviceVertx);
     ReflectionTestUtils.setField(changeEngineService, "thresholdChunkSize", 100);
-    ReflectionTestUtils.setField(changeEngineService, "maxDistributionNum", 10);
-    ReflectionTestUtils.setField(changeEngineService, "batchSize", 100);
     ReflectionTestUtils.setField(recordsPublishingService, "maxDistributionNum", 100);
     return changeEngineService;
   }

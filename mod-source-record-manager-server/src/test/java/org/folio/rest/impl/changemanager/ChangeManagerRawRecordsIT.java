@@ -181,21 +181,24 @@ class ChangeManagerRawRecordsIT extends ChangeManagerTestBase {
     MAPPING_PARAMETER_URLS.forEach(url -> WIRE_MOCK.verify(1, getRequestedFor(urlEqualTo(url))));
   }
 
-  @DisplayName("should process chunk when request for mapping parameters fails")
+  @DisplayName("should fail the chunk and set the job execution status to ERROR "
+               + "when request for mapping parameters fails")
   @Test
-  void shouldProcessChunk_whenRequestForMappingParametersFails() {
+  void shouldFailChunkAndSetJobExecutionErrorStatus_whenRequestForMappingParametersFails() {
     // given
     var jobExecution = initSingleJobExecution();
     stubRecordsStorageEcho();
     FAILING_MAPPING_PARAMETER_URLS.forEach(url -> WIRE_MOCK.stubFor(get(url).willReturn(serverError())));
     assignMarcJobProfile(jobExecution.getId());
     var rawRecordsDto = bibRawRecordsDtoWithTotal();
+    rawRecordsDto.getRecordsMetadata().setLast(true);
 
     // when
-    postRecordsSuccessfully(jobExecution.getId(), rawRecordsDto);
+    postRecords(jobExecution.getId(), rawRecordsDto).statusCode(HttpStatus.SC_INTERNAL_SERVER_ERROR);
 
     // then
-    assertParsingInProgress(jobExecution.getId(), rawRecordsDto);
+    assertStarted(jobExecution.getId(), rawRecordsDto)
+      .body("status", is(JobExecution.Status.ERROR.name()));
   }
 
   @DisplayName("should process chunk of raw records when adding additional fields failed")

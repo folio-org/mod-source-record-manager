@@ -50,9 +50,7 @@ public final class EventHandlingUtil {
   public static Future<Boolean> sendEventToKafka(Event event, List<KafkaHeader> kafkaHeaders,
                                                  KafkaConfig kafkaConfig, String key) {
     String eventType = event.getEventType();
-    String eventPayload = event.getEventPayload();
-    String tenantId = event.getEventMetadata().getTenantId();
-    String topicName = createTopicName(eventType, tenantId, kafkaConfig);
+    String topicName = createTopicName(eventType, event.getEventMetadata().getTenantId(), kafkaConfig);
     KafkaProducerRecord<String, String> record = createProducerRecord(event, key, topicName, kafkaHeaders);
 
     String chunkId = extractHeader(kafkaHeaders, DataImportHeaders.CHUNK_ID);
@@ -68,7 +66,7 @@ public final class EventHandlingUtil {
       .eventually(producer::close)
       .map(true)
       .onSuccess(x -> logSendingSucceeded(eventType, jobExecutionId, chunkId, recordId))
-      .recover(err -> handleKafkaPublishingErrors(eventPayload, producerName, eventType, err));
+      .recover(err -> handleKafkaPublishingErrors(event.getEventPayload(), producerName, eventType, err));
   }
 
   public static String extractRecordId(List<KafkaHeader> kafkaHeaders) {

@@ -86,7 +86,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedConstruction;
 import org.mockito.Mockito;
@@ -145,14 +144,21 @@ class ChangeEngineServiceImplTest {
   private Vertx vertx = JournalUtil.registerCodecs(Vertx.vertx());
   @Captor
   private ArgumentCaptor<List<KafkaHeader>> kafkaHeadersCaptor;
-  @InjectMocks
+  @Mock
+  private ConsortiumDataCache consortiumDataCache;
+  @Mock
+  private JobExecutionStatusCache jobExecutionStatusCache;
   private ChangeEngineServiceImpl service;
 
   @BeforeEach
   void setUp() {
+    var keyGenerator = new DistributionKeyGenerator(10);
+    service = new ChangeEngineServiceImpl(jobExecutionSourceChunkDao, jobExecutionService, marcRecordAnalyzer,
+      hrIdFieldService, recordsPublishingService, mappingMetadataService, jobProfileSnapshotValidationService,
+      kafkaConfig, fieldModificationService, incomingRecordService,
+      new MarcHoldingsVerifier(consortiumDataCache, kafkaConfig, keyGenerator, 100), keyGenerator,
+      jobExecutionStatusCache, vertx);
     ReflectionTestUtils.setField(service, "thresholdChunkSize", 100);
-    ReflectionTestUtils.setField(service, "maxDistributionNum", 10);
-    ReflectionTestUtils.setField(service, "batchSize", 100);
     ReflectionTestUtils.setField(service, "journalRecordProducer", messageProducer);
 
     when(jobProfileSnapshotValidationService
@@ -547,7 +553,10 @@ class ChangeEngineServiceImplTest {
   void shouldMarkSourceChunkAsError_whenMappingMetadataSnapshotFailsUnexpectedly() {
     // given
     when(marcRecordAnalyzer.process(any())).thenReturn(MarcRecordType.HOLDING);
-    givenSourceChunkStored();
+    when(jobExecutionSourceChunkDao.getById(any(), any())).thenAnswer(invocation ->
+      Future.succeededFuture(Optional.of(new JobExecutionSourceChunk().withProcessedAmount(0))));
+    when(jobExecutionSourceChunkDao.update(any(), any()))
+      .thenReturn(Future.succeededFuture(new JobExecutionSourceChunk()));
     when(mappingMetadataService.getMappingMetadataDto(anyString(), any(ConnectionParams.class)))
       .thenReturn(Future.failedFuture(new IllegalStateException("settings unavailable")));
 

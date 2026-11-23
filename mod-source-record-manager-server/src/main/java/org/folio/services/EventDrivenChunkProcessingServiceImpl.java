@@ -49,6 +49,8 @@ public class EventDrivenChunkProcessingServiceImpl extends AbstractChunkProcessi
         jobExec -> changeEngineService.parseRawRecordsChunkForJobExecution(incomingChunk, jobExec, sourceChunk.getId(),
           acceptInstanceId, params))
       .onComplete(sendEventsAr -> updateJobExecutionIfAllSourceChunksMarkedAsError(jobExecutionId, params)
+        .onFailure(e -> log.warn("processRawRecordsChunk:: Failed to update status of jobExecution {} "
+                                 + "after chunk errors", jobExecutionId, e))
         .onComplete(updateAr -> promise.handle(sendEventsAr.map(true))));
     return promise.future();
   }
