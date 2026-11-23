@@ -542,6 +542,24 @@ class ChangeEngineServiceImplTest {
       arguments("job execution status update failed", Future.failedFuture("Failed")));
   }
 
+  @Test
+  @DisplayName("should mark the source chunk as ERROR when the mapping metadata snapshot fails unexpectedly")
+  void shouldMarkSourceChunkAsError_whenMappingMetadataSnapshotFailsUnexpectedly() {
+    // given
+    when(marcRecordAnalyzer.process(any())).thenReturn(MarcRecordType.HOLDING);
+    givenSourceChunkStored();
+    when(mappingMetadataService.getMappingMetadataDto(anyString(), any(ConnectionParams.class)))
+      .thenReturn(Future.failedFuture(new IllegalStateException("settings unavailable")));
+
+    // when
+    var actual = parse(rawRecordsDto(MARC_HOLDINGS_REC_VALID), marcJobExecution());
+
+    // then
+    assertThat(actual.failed()).isTrue();
+    verify(jobExecutionSourceChunkDao, times(1)).update(
+      argThat(chunk -> chunk.getState() == JobExecutionSourceChunk.State.ERROR), any());
+  }
+
   private void givenSourceChunkStored() {
     when(jobExecutionSourceChunkDao.getById(any(), any()))
       .thenReturn(Future.succeededFuture(Optional.of(new JobExecutionSourceChunk())));
