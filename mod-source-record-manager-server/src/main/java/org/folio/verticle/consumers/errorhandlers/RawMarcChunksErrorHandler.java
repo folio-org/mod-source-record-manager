@@ -87,7 +87,7 @@ public class RawMarcChunksErrorHandler implements ProcessRecordErrorHandler<Stri
     } else if (throwable instanceof InvalidJobProfileForFileException exception) {
       handleIncompatibleJobProfileError(exception, jobExecutionId, okapiParams);
     } else if (throwable instanceof RawChunkRecordsParsingException exception) {
-      handleRecordsParsingError(exception, jobExecutionId, okapiParams);
+      handleRecordsParsingError(exception, jobExecutionId, chunkId, okapiParams);
     } else {
       sendDiErrorEvent(throwable, okapiParams, jobExecutionId, tenantId, null);
     }
@@ -108,8 +108,8 @@ public class RawMarcChunksErrorHandler implements ProcessRecordErrorHandler<Stri
   }
 
   private void handleRecordsParsingError(RawChunkRecordsParsingException exception, String jobExecutionId,
-                                         ConnectionParams okapiParams) {
-    parsedRecordsErrorProvider.getParsedRecordsFromInitialRecords(okapiParams, jobExecutionId,
+                                         String chunkId, ConnectionParams okapiParams) {
+    parsedRecordsErrorProvider.getParsedRecordsFromInitialRecords(okapiParams, jobExecutionId, chunkId,
         exception.getRawRecordsDto())
       .onComplete(ar -> {
         List<Record> parsedRecords = ar.result();

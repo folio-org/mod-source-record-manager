@@ -220,6 +220,7 @@ public class ChangeEngineServiceImpl implements ChangeEngineService {
       .mapEmpty();
   }
 
+  @Override
   public List<Record> getParsedRecordsFromInitialRecords(List<InitialRecord> rawRecords,
                                                          RecordsMetadata.ContentType recordContentType,
                                                          JobExecution jobExecution,
