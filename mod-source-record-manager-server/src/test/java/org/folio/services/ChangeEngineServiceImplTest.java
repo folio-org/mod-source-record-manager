@@ -549,8 +549,8 @@ class ChangeEngineServiceImplTest {
   }
 
   @Test
-  @DisplayName("should mark the source chunk as ERROR when the mapping metadata snapshot fails unexpectedly")
-  void shouldMarkSourceChunkAsError_whenMappingMetadataSnapshotFailsUnexpectedly() {
+  @DisplayName("should not mark the source chunk as ERROR when the mapping metadata snapshot fails")
+  void shouldNotMarkSourceChunkAsError_whenMappingMetadataSnapshotFails() {
     // given
     when(marcRecordAnalyzer.process(any())).thenReturn(MarcRecordType.HOLDING);
     when(jobExecutionSourceChunkDao.getById(any(), any())).thenAnswer(invocation ->
@@ -563,9 +563,9 @@ class ChangeEngineServiceImplTest {
     // when
     var actual = parse(rawRecordsDto(MARC_HOLDINGS_REC_VALID), marcJobExecution());
 
-    // then
+    // then: the failure is left to the caller, the Kafka error handler reports it per record
     assertThat(actual.failed()).isTrue();
-    verify(jobExecutionSourceChunkDao, times(1)).update(
+    verify(jobExecutionSourceChunkDao, never()).update(
       argThat(chunk -> chunk.getState() == JobExecutionSourceChunk.State.ERROR), any());
   }
 

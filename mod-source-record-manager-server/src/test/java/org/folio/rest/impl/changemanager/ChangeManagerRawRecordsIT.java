@@ -191,7 +191,6 @@ class ChangeManagerRawRecordsIT extends ChangeManagerTestBase {
     FAILING_MAPPING_PARAMETER_URLS.forEach(url -> WIRE_MOCK.stubFor(get(url).willReturn(serverError())));
     assignMarcJobProfile(jobExecution.getId());
     var rawRecordsDto = bibRawRecordsDtoWithTotal();
-    rawRecordsDto.getRecordsMetadata().setLast(true);
 
     // when
     postRecords(jobExecution.getId(), rawRecordsDto).statusCode(HttpStatus.SC_INTERNAL_SERVER_ERROR);

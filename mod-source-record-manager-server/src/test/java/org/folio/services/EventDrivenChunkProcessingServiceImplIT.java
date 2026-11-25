@@ -16,8 +16,10 @@ import static org.folio.dataimport.testsupport.vertx.VertxTestUtil.onContext;
 import static org.folio.rest.jaxrs.model.StatusDto.Status.PARSING_IN_PROGRESS;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -29,6 +31,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.VertxTestContext;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +56,7 @@ import org.folio.rest.jaxrs.model.File;
 import org.folio.rest.jaxrs.model.InitJobExecutionsRqDto;
 import org.folio.rest.jaxrs.model.InitialRecord;
 import org.folio.rest.jaxrs.model.JobExecution;
+import org.folio.rest.jaxrs.model.JobExecutionSourceChunk;
 import org.folio.rest.jaxrs.model.JobProfileInfo;
 import org.folio.rest.jaxrs.model.JobProfileInfo.DataType;
 import org.folio.rest.jaxrs.model.RawRecordsDto;
@@ -65,6 +69,7 @@ import org.folio.services.mappers.processor.MappingParametersProvider;
 import org.folio.services.progress.JobExecutionProgressServiceImpl;
 import org.folio.services.validation.JobProfileSnapshotValidationServiceImpl;
 import org.folio.support.AbstractIntegrationTest;
+import org.folio.verticle.consumers.util.JobExecutionUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -108,6 +113,9 @@ class EventDrivenChunkProcessingServiceImplIT extends AbstractIntegrationTest {
   /* The services under test register their own event bus codecs, so they get a Vert.x instance of their own. */
   private Vertx serviceVertx;
   private JobExecutionServiceImpl jobExecutionService;
+  private JobExecutionSourceChunkDao jobExecutionSourceChunkDao;
+  private RecordsPublishingServiceImpl recordsPublishingService;
+  private MappingParametersProvider mappingParametersProvider;
   private JobExecutionProgressServiceImpl jobExecutionProgressService;
   private ChunkProcessingService chunkProcessingService;
   private MappingMetadataService mappingMetadataService;
@@ -118,13 +126,13 @@ class EventDrivenChunkProcessingServiceImplIT extends AbstractIntegrationTest {
   void setUp() {
     serviceVertx = JournalUtil.registerCodecs(Vertx.vertx());
     var postgresClientFactory = new PostgresClientFactory(serviceVertx);
-    var jobExecutionDao = new JobExecutionDaoImpl(postgresClientFactory);
-    final var jobExecutionSourceChunkDao = new JobExecutionSourceChunkDaoImpl(postgresClientFactory);
+    final var jobExecutionDao = new JobExecutionDaoImpl(postgresClientFactory);
+    jobExecutionSourceChunkDao = spy(new JobExecutionSourceChunkDaoImpl(postgresClientFactory));
     var rules = new JsonObject(TestResources.readString(RULES_PATH));
     var mappingRuleDao = mock(MappingRuleDaoImpl.class);
     lenient().when(mappingRuleDao.get(any(Record.RecordType.class), anyString()))
       .thenReturn(Future.succeededFuture(Optional.of(rules)));
-    var mappingParametersProvider = mockMappingParametersProvider();
+    mappingParametersProvider = mockMappingParametersProvider();
     var mappingRuleService =
       new MappingRuleServiceImpl(mappingRuleDao, new MappingRuleCache(mappingRuleDao, serviceVertx));
     final var marcRecordAnalyzer = new MarcRecordAnalyzer();
@@ -250,6 +258,140 @@ class EventDrivenChunkProcessingServiceImplIT extends AbstractIntegrationTest {
     })));
   }
 
+  @DisplayName("should mark the job and the chunk as error when publishing a REST chunk fails")
+  @Test
+  void shouldMarkJobAndChunkAsError_whenRestChunkPublishingFails() {
+    // given: the job lookup done before publishing times out (DB outage)
+    doReturn(Future.failedFuture(new IllegalStateException("Timeout when trying to connect to DB")))
+      .when(recordsPublishingService).sendEventsWithRecords(any(), anyString(), any(), anyString(), any());
+    var recordChunk = restChunk(false, rawRecordsDto.getInitialRecords());
+    var jobExecution = await(createJobWithProfile());
+
+    // when
+    var succeeded = processRestChunk(recordChunk, jobExecution.getId());
+
+    // then
+    var job = await(currentJob(jobExecution.getId()));
+    var chunk = await(onContext(serviceVertx,
+      () -> jobExecutionSourceChunkDao.getById(recordChunk.getId(), TENANT_ID))).orElseThrow();
+    assertThat(succeeded).as("the REST request must fail").isFalse();
+    assertThat(job.getStatus()).isEqualTo(JobExecution.Status.ERROR);
+    assertThat(job.getErrorStatus()).isEqualTo(JobExecution.ErrorStatus.RECORD_UPDATE_ERROR);
+    assertThat(chunk.getState()).isEqualTo(JobExecutionSourceChunk.State.ERROR);
+  }
+
+  @DisplayName("should not overwrite a cancelled job when a REST chunk fails")
+  @Test
+  void shouldNotOverwriteCancelledJob_whenRestChunkFails() {
+    // given: processing fails because the job was cancelled by the user
+    var recordChunk = restChunk(false, rawRecordsDto.getInitialRecords());
+    var jobExecution = await(createJobWithProfile());
+    await(onContext(serviceVertx, () -> jobExecutionService.updateJobExecutionStatus(jobExecution.getId(),
+      new StatusDto().withStatus(StatusDto.Status.CANCELLED), params)));
+
+    // when
+    var succeeded = processRestChunk(recordChunk, jobExecution.getId());
+
+    // then
+    var job = await(currentJob(jobExecution.getId()));
+    assertThat(succeeded).as("processing of a cancelled job must fail").isFalse();
+    assertThat(job.getStatus()).isEqualTo(JobExecution.Status.CANCELLED);
+  }
+
+  @DisplayName("should not mark the job as error when saving the empty last REST chunk fails")
+  @Test
+  void shouldNotMarkJobAsError_whenRestEmptyLastChunkFails() {
+    // given: the record chunk was accepted, and saving the empty final chunk fails
+    var recordChunk = restChunk(false, rawRecordsDto.getInitialRecords());
+    var finishChunk = restChunk(true, Collections.emptyList());
+    lenient().doReturn(Future.failedFuture(new IllegalStateException("Timeout when trying to connect to DB")))
+      .when(jobExecutionSourceChunkDao).save(argThat(chunk -> finishChunk.getId().equals(chunk.getId())), anyString());
+    var jobExecution = await(createJobWithProfile());
+    processRestChunk(recordChunk, jobExecution.getId());
+
+    // when
+    var succeeded = processRestChunk(finishChunk, jobExecution.getId());
+
+    // then: the record is on its way, the job finishes by progress
+    var job = await(currentJob(jobExecution.getId()));
+    assertThat(succeeded).as("saving the final chunk must fail").isFalse();
+    assertThat(job.getStatus()).isEqualTo(JobExecution.Status.PARSING_IN_PROGRESS);
+  }
+
+  /**
+   * mod-data-import ends a job with an empty last chunk, and chunks are spread across partitions, so the last chunk
+   * can be stored before earlier chunks are processed. A failed chunk must not end the job early in the Kafka flow:
+   * otherwise the consumers skip every later chunk (see JobExecutionUtils#isNeedToSkip).
+   */
+  @DisplayName("should keep the job in progress and process later chunks when a Kafka chunk fails "
+               + "after the last chunk is stored")
+  @Test
+  void shouldKeepJobInProgressAndProcessLaterChunks_whenKafkaChunkFailsAfterLastChunkStored() {
+    // given
+    doReturn(Future.failedFuture(new IllegalStateException("settings unavailable")),
+      Future.succeededFuture(new MappingParameters()))
+      .when(mappingParametersProvider).get(anyString(), any(ConnectionParams.class));
+    var lastChunk = kafkaChunk(true, Collections.emptyList());
+    var failingChunk = kafkaChunk(false, rawRecordsDto.getInitialRecords());
+    var laterChunk = kafkaChunk(false, rawRecordsDto.getInitialRecords());
+    var jobExecution = await(createJobWithProfile());
+    processKafkaChunk(lastChunk, jobExecution.getId());
+
+    // when
+    var failingChunkSucceeded = processKafkaChunk(failingChunk, jobExecution.getId());
+    var jobAfterFailure = await(currentJob(jobExecution.getId()));
+    processKafkaChunk(laterChunk, jobExecution.getId());
+
+    // then
+    var job = await(currentJob(jobExecution.getId()));
+    var failedChunk = await(onContext(serviceVertx,
+      () -> jobExecutionSourceChunkDao.getById(failingChunk.getId(), TENANT_ID))).orElseThrow();
+    assertThat(failingChunkSucceeded).as("chunk processing must fail while mapping parameters are unavailable")
+      .isFalse();
+    assertThat(JobExecutionUtils.isNeedToSkip(jobAfterFailure)).as("later chunks must not be skipped").isFalse();
+    assertThat(job.getStatus()).isNotEqualTo(JobExecution.Status.ERROR);
+    assertThat(job.getProgress().getCurrent()).isNotEqualTo(job.getProgress().getTotal());
+    assertThat(failedChunk.getState()).isNotEqualTo(JobExecutionSourceChunk.State.ERROR);
+  }
+
+  private boolean processRestChunk(RawRecordsDto chunk, String jobExecutionId) {
+    return await(onContext(serviceVertx,
+      () -> chunkProcessingService.processChunk(chunk, jobExecutionId, false, params)
+        .map(processed -> true)
+        .otherwise(false)));
+  }
+
+  private boolean processKafkaChunk(RawRecordsDto chunk, String jobExecutionId) {
+    return await(onContext(serviceVertx, () -> currentJob(jobExecutionId)
+      .compose(job -> chunkProcessingService.processChunk(chunk, job, params))
+      .map(processed -> true)
+      .otherwise(false)));
+  }
+
+  private Future<JobExecution> currentJob(String jobExecutionId) {
+    return onContext(serviceVertx,
+      () -> jobExecutionService.getJobExecutionById(jobExecutionId, TENANT_ID).map(Optional::orElseThrow));
+  }
+
+  private RawRecordsDto restChunk(boolean last, List<InitialRecord> records) {
+    return chunkWith(last, records, 1);
+  }
+
+  private RawRecordsDto kafkaChunk(boolean last, List<InitialRecord> records) {
+    return chunkWith(last, records, 2);
+  }
+
+  private RawRecordsDto chunkWith(boolean last, List<InitialRecord> records, int total) {
+    return new RawRecordsDto()
+      .withId(UUID.randomUUID().toString())
+      .withRecordsMetadata(new RecordsMetadata()
+        .withLast(last)
+        .withCounter(records.size())
+        .withTotal(total)
+        .withContentType(RecordsMetadata.ContentType.MARC_RAW))
+      .withInitialRecords(records);
+  }
+
   private Future<JobExecution> createJobWithProfile() {
     return onContext(serviceVertx, () -> jobExecutionService.initializeJobExecutions(initJobExecutionsRqDto, params)
       .compose(response ->
@@ -270,8 +412,8 @@ class EventDrivenChunkProcessingServiceImplIT extends AbstractIntegrationTest {
                                                         MarcRecordAnalyzer marcRecordAnalyzer,
                                                         MappingParametersProvider mappingParametersProvider,
                                                         MappingMetadataService mappingMetadataService) {
-    var recordsPublishingService = new RecordsPublishingServiceImpl(jobExecutionService,
-      new DataImportPayloadContextBuilderImpl(marcRecordAnalyzer), kafkaConfig, emptyList());
+    recordsPublishingService = spy(new RecordsPublishingServiceImpl(jobExecutionService,
+      new DataImportPayloadContextBuilderImpl(marcRecordAnalyzer), kafkaConfig, emptyList()));
     var keyGenerator = new DistributionKeyGenerator(10);
     var changeEngineService = new ChangeEngineServiceImpl(jobExecutionSourceChunkDao, jobExecutionService,
       marcRecordAnalyzer, new HrIdFieldServiceImpl(), recordsPublishingService, mappingMetadataService,
