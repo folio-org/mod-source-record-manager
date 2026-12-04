@@ -32,7 +32,7 @@ CREATE OR REPLACE FUNCTION get_job_log_entries(jobExecutionId uuid, sortingField
                 authority_entity_id text, authority_entity_error text, po_line_action_status text, po_line_entity_id text, po_line_entity_hrid text, po_line_entity_error text,
                 order_entity_id text, invoice_action_status text, invoice_entity_id text[], invoice_entity_hrid text[], invoice_entity_error text, invoice_line_action_status text,
                 invoice_line_entity_id text, invoice_line_entity_hrid text, invoice_line_entity_error text, total_count bigint,
-                invoice_line_journal_record_id uuid, source_record_entity_type text, source_record_order_array integer[], order_action_status text, error text)
+                invoice_line_journal_record_id uuid, source_record_entity_type text, source_record_order_array numeric[], order_action_status text, error text)
 AS $$
 
 DECLARE
@@ -258,7 +258,7 @@ v_sortingField text DEFAULT sortingfield;      -- for bottomSQL | originalSQL
          null AS invoice_action_status, null::text[] AS invoice_entity_id, null::text[] AS invoice_entity_hrid, null AS invoice_entity_error,
          null AS invoice_line_action_status, null AS invoice_line_entity_id, null AS invoice_line_entity_hrid, null AS invoice_line_entity_error,
          records_actions.total_count, null::UUID AS invoice_line_journal_record_id, records_actions.source_record_entity_type,
-         ARRAY[records_actions.source_record_order] AS source_record_order_array, pl.action_type AS order_action_status, re.error
+         ARRAY[records_actions.source_record_order]::numeric[] AS source_record_order_array, pl.action_type AS order_action_status, re.error
   FROM records_actions
          LEFT JOIN rec_titles rt ON rt.source_id = records_actions.source_id AND rt.title IS NOT NULL
          LEFT JOIN instances i ON i.source_id = records_actions.source_id
@@ -451,7 +451,7 @@ originalSQL TEXT := '
          records_actions.total_count,
          null::UUID AS invoice_line_journal_record_id,
          records_actions.source_record_entity_type,
-         ARRAY[records_actions.source_record_order] AS source_record_order_array,
+         ARRAY[records_actions.source_record_order]::numeric[] AS source_record_order_array,
          po_lines_info.action_type AS order_action_status,
          rec_errors.error AS error
 
@@ -640,8 +640,8 @@ bottomSQL TEXT := '
          records_actions.source_record_entity_type,
          CASE
            WHEN get_entity_status(invoice_actions, invoice_errors_number) IS NOT null AND entity_hrid ~ ''^[0-9]+(-[0-9]+)*$''
-             THEN string_to_array(entity_hrid, ''-'')::int[]
-           ELSE ARRAY[source_record_order]
+             THEN string_to_array(entity_hrid, ''-'')::numeric[]
+           ELSE ARRAY[source_record_order]::numeric[]
            END AS source_record_order_array,
          null AS order_action_status,
          null AS error

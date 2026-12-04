@@ -113,6 +113,38 @@ class MetadataProviderRecordProcessingLogInvoiceIT extends MetadataProviderRecor
       .body("entries[1].relatedInvoiceLineInfo.fullInvoiceLineNumber", is(invoiceVendorNumber + "-2"));
   }
 
+  @DisplayName("should sort invoice lines numerically with vendor invoice number exceeding integer range")
+  @Test
+  void shouldSortInvoiceLinesWithVendorInvoiceNumberExceedingIntegerRange() {
+    // Numeric vendor invoice numbers may exceed the range of both integer and bigint. The get_job_log_entries()
+    // function must not fail on them, and must still sort invoice lines numerically by their line number.
+
+    // given
+    var jobId = createJobExecutionId();
+    String invoiceVendorNumber = "123456789012345678901234";
+    String invoiceLineId1 = UUID.randomUUID().toString();
+    String invoiceLineId2 = UUID.randomUUID().toString();
+    String sourceRecordId = UUID.randomUUID().toString();
+
+    save(
+      journalRecord(jobId, sourceRecordId).created(EDIFACT).build(),
+      journalRecord(jobId, sourceRecordId).created(INVOICE).entity(UUID.randomUUID().toString(), "228D126")
+        .title("INVOICE").build(),
+      journalRecord(jobId, sourceRecordId)
+        .created(INVOICE).entity(invoiceLineId2, invoiceVendorNumber + "-10").title("Some description10")
+        .order(20).build(),
+      journalRecord(jobId, sourceRecordId)
+        .created(INVOICE).entity(invoiceLineId1, invoiceVendorNumber + "-2").title("Some description2")
+        .order(12).build());
+
+    // when & then
+    getEntries(jobId, 2)
+      .body("entries[0].relatedInvoiceLineInfo.id", is(invoiceLineId1))
+      .body("entries[0].relatedInvoiceLineInfo.fullInvoiceLineNumber", is(invoiceVendorNumber + "-2"))
+      .body("entries[1].relatedInvoiceLineInfo.id", is(invoiceLineId2))
+      .body("entries[1].relatedInvoiceLineInfo.fullInvoiceLineNumber", is(invoiceVendorNumber + "-10"));
+  }
+
   @DisplayName("should return not empty list with invoices lines")
   @Test
   void shouldReturnNotEmptyListWithInvoicesLines() {
