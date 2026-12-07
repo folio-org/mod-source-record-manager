@@ -31,8 +31,7 @@ import static org.hamcrest.Matchers.nullValue;
 import java.util.Date;
 import java.util.UUID;
 import java.util.stream.IntStream;
-
-import org.apache.http.HttpStatus;
+import org.folio.HttpStatus;
 import org.folio.dao.JournalRecordDaoImpl;
 import org.folio.dao.util.PostgresClientFactory;
 import org.folio.rest.impl.AbstractRestTest;

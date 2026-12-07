@@ -60,9 +60,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.http.HttpStatus;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
+import org.folio.HttpStatus;
 import org.folio.MatchProfile;
 import org.folio.TestUtil;
 import org.folio.rest.impl.AbstractRestTest;
@@ -424,7 +424,7 @@ public class ChangeManagerAPITest extends AbstractRestTest {
       .when()
       .put(JOB_EXECUTION_PATH + UUID.randomUUID())
       .then()
-      .statusCode(HttpStatus.SC_UNPROCESSABLE_ENTITY);
+      .statusCode(HttpStatus.SC_UNPROCESSABLE_CONTENT);
   }
 
   @Test
@@ -599,7 +599,7 @@ public class ChangeManagerAPITest extends AbstractRestTest {
       .when()
       .put(JOB_EXECUTION_PATH + UUID.randomUUID() + STATUS_PATH)
       .then()
-      .statusCode(HttpStatus.SC_UNPROCESSABLE_ENTITY);
+      .statusCode(HttpStatus.SC_UNPROCESSABLE_CONTENT);
   }
 
   @Test
@@ -1030,7 +1030,7 @@ public class ChangeManagerAPITest extends AbstractRestTest {
       .when()
       .put(JOB_EXECUTION_PATH + UUID.randomUUID() + JOB_PROFILE_PATH)
       .then()
-      .statusCode(HttpStatus.SC_UNPROCESSABLE_ENTITY);
+      .statusCode(HttpStatus.SC_UNPROCESSABLE_CONTENT);
   }
 
   @Test
@@ -1129,7 +1129,7 @@ public class ChangeManagerAPITest extends AbstractRestTest {
       .when()
       .post(JOB_EXECUTION_PATH + UUID.randomUUID() + RECORDS_PATH)
       .then()
-      .statusCode(HttpStatus.SC_UNPROCESSABLE_ENTITY);
+      .statusCode(HttpStatus.SC_UNPROCESSABLE_CONTENT);
   }
 
   @Test
