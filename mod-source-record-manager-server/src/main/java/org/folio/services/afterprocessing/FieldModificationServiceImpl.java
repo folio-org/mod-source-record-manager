@@ -1,7 +1,5 @@
 package org.folio.services.afterprocessing;
 
-import static org.folio.services.afterprocessing.AdditionalFieldsUtil.modifyDataFieldsForMarcRecord;
-
 import io.vertx.core.Future;
 import java.util.List;
 import lombok.extern.log4j.Log4j2;
@@ -25,7 +23,8 @@ public class FieldModificationServiceImpl implements FieldModificationService {
   }
 
   @Override
-  public Future<List<Record>> remove9Subfields(String jobExecutionId, List<Record> folioRecords, ConnectionParams okapiParams) {
+  public Future<List<Record>> remove9Subfields(String jobExecutionId, List<Record> folioRecords,
+                                               ConnectionParams okapiParams) {
     log.trace("remove9Subfields:: called for job {}", jobExecutionId);
     return mappingParametersProvider.get(jobExecutionId, okapiParams).map(mappingParameters -> {
       if (mappingParameters.getLinkingRules() == null || mappingParameters.getLinkingRules().isEmpty()) {
@@ -41,7 +40,7 @@ public class FieldModificationServiceImpl implements FieldModificationService {
 
       folioRecords.stream()
         .filter(folioRecord -> Record.RecordType.MARC_BIB.equals(folioRecord.getRecordType()))
-        .forEach(folioRecord -> modifyDataFieldsForMarcRecord(folioRecord, linkableFields, this::removeSubfields));
+        .forEach(folioRecord -> MarcRecordHolder.modifyDataFields(folioRecord, linkableFields, this::removeSubfields));
 
       return folioRecords;
     });

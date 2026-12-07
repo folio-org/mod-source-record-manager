@@ -1,16 +1,23 @@
 package org.folio.verticle.consumers.errorhandlers.errorpayloadbuilders;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
+import static org.folio.verticle.VerticleTestSupport.okapiParams;
+import static org.folio.verticle.VerticleTestSupport.recordFromContext;
+import static org.folio.verticle.VerticleTestSupport.recordWithParsedContentFromFile;
+import static org.mockito.Mockito.when;
+
 import io.vertx.core.Future;
-import io.vertx.core.json.Json;
 import io.vertx.core.json.JsonObject;
-import io.vertx.ext.unit.Async;
-import io.vertx.ext.unit.TestContext;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
+import io.vertx.junit5.VertxExtension;
+import io.vertx.junit5.VertxTestContext;
+import java.io.IOException;
+import java.util.Optional;
+import java.util.UUID;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.folio.DataImportEventPayload;
-import org.folio.TestUtil;
-import org.folio.dataimport.util.ConnectionParams;
-import org.folio.okapi.common.XOkapiHeaders;
+import org.folio.dataimport.testsupport.io.TestResources;
+import org.folio.dataimport.util.DataImportContextKeys;
 import org.folio.rest.jaxrs.model.EntityType;
 import org.folio.rest.jaxrs.model.ParsedRecord;
 import org.folio.rest.jaxrs.model.Record;
@@ -18,34 +25,25 @@ import org.folio.services.MappingRuleCache;
 import org.folio.services.entity.MappingRuleCacheKey;
 import org.folio.services.exceptions.RawChunkRecordsParsingException;
 import org.folio.verticle.consumers.errorhandlers.payloadbuilders.MarcBibDiErrorPayloadBuilder;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.io.IOException;
-import java.util.HashMap;
-import java.util.Optional;
-import java.util.UUID;
+@ExtendWith(VertxExtension.class)
+class MarcBibErrorPayloadBuilderTest {
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.folio.verticle.consumers.DataImportJournalConsumerVerticleMockTest.MAPPING_RULES_PATH;
-import static org.folio.verticle.consumers.errorhandlers.RawMarcChunksErrorHandler.ERROR_KEY;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
-import static org.mockito.Mockito.when;
-
-@RunWith(VertxUnitRunner.class)
-public class MarcBibErrorPayloadBuilderTest {
+  private static final String MAPPING_RULES_PATH = "src/test/resources/org/folio/services/marc_bib_rules.json";
   private static final String TENANT_ID = "diku";
   private static final String TOKEN = "token";
   private static final String JOB_EXECUTION_ID = UUID.randomUUID().toString();
-  private static final String PARSED_RECORD_PATH = "src/test/resources/org/folio/services/afterprocessing/parsedRecord.json";
+  private static final String PARSED_RECORD_PATH =
+    "src/test/resources/org/folio/services/afterprocessing/parsedRecord.json";
   private static final String LARGE_PAYLOAD_ERROR_MESSAGE = "Record size is greater that MAX_REQUEST_SIZE";
   private static final String FIELD_999FF_EXISTS_ERROR_MESSAGE =
     "Incoming record already contains 999ff$s or 999ff$i field";
@@ -57,128 +55,124 @@ public class MarcBibErrorPayloadBuilderTest {
   @InjectMocks
   private MarcBibDiErrorPayloadBuilder payloadBuilder;
 
-  @Before
-  public void setUp() {
+  @BeforeEach
+  void setUp() {
     MockitoAnnotations.openMocks(this);
   }
 
-  @Test
-  public void checkEligible() {
-    boolean eligible = payloadBuilder.isEligible(Record.RecordType.MARC_BIB);
-    assertTrue(eligible);
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({"MARC_BIB, true", "EDIFACT, false"})
+  @DisplayName("should be eligible only for MARC bibliographic records")
+  void shouldCheckEligibility_whenRecordTypeIsGiven(Record.RecordType recordType, boolean expected) {
+    // when
+    boolean eligible = payloadBuilder.isEligible(recordType);
+
+    // then
+    assertThat(eligible).isEqualTo(expected);
   }
 
   @Test
-  public void checkNotEligible() {
-    boolean eligible = payloadBuilder.isEligible(Record.RecordType.EDIFACT);
-    assertFalse(eligible);
+  @DisplayName("should build error payload with parsed record when mapping rules are found")
+  void shouldBuildPayloadWithParsedRecord_whenMappingRulesAreFound(VertxTestContext context) throws IOException {
+    // given
+    Record marcBibRecord = marcBibRecordFromFile();
+    stubMappingRules(marcBibRecord, Optional.of(mappingRules()));
+
+    // when
+    Future<DataImportEventPayload> future = buildTooLargeEventPayload(marcBibRecord);
+
+    // then
+    future.onComplete(context.succeeding(result -> context.verify(() -> {
+      assertThat(result.getEventType()).isEqualTo(DI_ERROR.value());
+      assertThat(result.getContext()).containsKey(DataImportContextKeys.ERROR);
+      assertThat(recordFromContext(result, EntityType.MARC_BIBLIOGRAPHIC).getParsedRecord()).isNotNull();
+      context.completeNow();
+    })));
   }
 
   @Test
-  public void shouldBuildPayload(TestContext context) throws IOException {
-    Async async = context.async();
-    Record aRecord = getRecordFromFile();
-    when(mappingRuleCache.get(new MappingRuleCacheKey(TENANT_ID, aRecord.getRecordType())))
-      .thenReturn(Future.succeededFuture(Optional.of(new JsonObject(TestUtil.readFileFromPath(MAPPING_RULES_PATH)))));
+  @DisplayName("should build error payload without parsed record when no mapping rules are found")
+  void shouldBuildPayloadWithoutParsedRecord_whenNoMappingRulesAreFound(VertxTestContext context)
+    throws IOException {
+    // given
+    Record marcBibRecord = marcBibRecordFromFile();
+    stubMappingRules(marcBibRecord, Optional.empty());
 
-    Future<DataImportEventPayload> payloadFuture = payloadBuilder.buildEventPayload(new RecordTooLargeException(LARGE_PAYLOAD_ERROR_MESSAGE),
-      getOkapiParams(), JOB_EXECUTION_ID, aRecord);
+    // when
+    Future<DataImportEventPayload> future = buildTooLargeEventPayload(marcBibRecord);
 
-    payloadFuture.onComplete(ar -> {
-      DataImportEventPayload result = ar.result();
-      assertEquals(DI_ERROR.value(), result.getEventType());
-      assertTrue(result.getContext().containsKey(ERROR_KEY));
-
-      Record resRecordWithTitle = getRecordFromContext(result);
-      assertNotNull(resRecordWithTitle.getParsedRecord());
-      async.complete();
-    });
+    // then
+    future.onComplete(context.succeeding(result -> context.verify(() -> {
+      assertThat(result.getEventType()).isEqualTo(DI_ERROR.value());
+      assertThat(result.getContext()).containsKey(DataImportContextKeys.ERROR);
+      assertThat(recordFromContext(result, EntityType.MARC_BIBLIOGRAPHIC).getParsedRecord()).isNull();
+      context.completeNow();
+    })));
   }
 
   @Test
-  public void shouldBuildPayloadWhenNoMappingRulesFound(TestContext context) throws IOException {
-    Async async = context.async();
-    Record aRecord = getRecordFromFile();
-    when(mappingRuleCache.get(new MappingRuleCacheKey(TENANT_ID, aRecord.getRecordType())))
-      .thenReturn(Future.succeededFuture(Optional.empty()));
-
-    Future<DataImportEventPayload> payloadFuture = payloadBuilder.buildEventPayload(new RecordTooLargeException(LARGE_PAYLOAD_ERROR_MESSAGE),
-      getOkapiParams(), JOB_EXECUTION_ID, aRecord);
-
-    payloadFuture.onComplete(ar -> {
-      DataImportEventPayload result = ar.result();
-      assertEquals(DI_ERROR.value(), result.getEventType());
-      assertTrue(result.getContext().containsKey(ERROR_KEY));
-
-      Record resRecordWithNoTitle = getRecordFromContext(result);
-      assertNull(resRecordWithNoTitle.getParsedRecord());
-      async.complete();
-    });
-  }
-
-  @Test
-  public void shouldBuildPayloadWithEmptyFieldsWhenRecordHasNoParsedContent(TestContext context) throws IOException {
+  @DisplayName("should build error payload with empty fields when record has no parsed content")
+  void shouldBuildPayloadWithEmptyFields_whenRecordHasNoParsedContent(VertxTestContext context) throws IOException {
+    // given
     Record marcRecord = new Record().withRecordType(Record.RecordType.MARC_BIB);
-    context.assertNull(marcRecord.getParsedRecord());
-    when(mappingRuleCache.get(new MappingRuleCacheKey(TENANT_ID, marcRecord.getRecordType())))
-      .thenReturn(Future.succeededFuture(Optional.of(new JsonObject(TestUtil.readFileFromPath(MAPPING_RULES_PATH)))));
+    assertThat(marcRecord.getParsedRecord()).isNull();
+    stubMappingRules(marcRecord, Optional.of(mappingRules()));
 
-    Future<DataImportEventPayload> payloadFuture = payloadBuilder.buildEventPayload(
-      new RawChunkRecordsParsingException(FIELD_999FF_EXISTS_ERROR_MESSAGE), getOkapiParams(),
-      JOB_EXECUTION_ID, marcRecord
-    );
+    // when
+    Future<DataImportEventPayload> future = payloadBuilder.buildEventPayload(
+      new RawChunkRecordsParsingException(FIELD_999FF_EXISTS_ERROR_MESSAGE), okapiParams(TENANT_ID, TOKEN),
+      JOB_EXECUTION_ID, marcRecord);
 
-    payloadFuture.onComplete(context.asyncAssertSuccess(eventPayload -> {
-      context.assertEquals(DI_ERROR.value(), eventPayload.getEventType());
-      context.assertTrue(eventPayload.getContext().containsKey(ERROR_KEY));
-      Record eventPayloadRecord = getRecordFromContext(eventPayload);
+    // then
+    future.onComplete(context.succeeding(eventPayload -> context.verify(() -> {
+      assertThat(eventPayload.getEventType()).isEqualTo(DI_ERROR.value());
+      assertThat(eventPayload.getContext()).containsKey(DataImportContextKeys.ERROR);
 
-      context.assertNotNull(eventPayloadRecord.getParsedRecord());
-      JsonObject parsedContent = new JsonObject(eventPayloadRecord.getParsedRecord().getContent().toString());
-      context.assertTrue(parsedContent.containsKey(FIELDS_KEY));
-      context.assertTrue(parsedContent.getJsonArray(FIELDS_KEY).isEmpty());
-    }));
+      Record payloadRecord = recordFromContext(eventPayload, EntityType.MARC_BIBLIOGRAPHIC);
+      assertThat(payloadRecord.getParsedRecord()).isNotNull();
+      JsonObject parsedContent = new JsonObject(payloadRecord.getParsedRecord().getContent().toString());
+      assertThat(parsedContent.containsKey(FIELDS_KEY)).isTrue();
+      assertThat(parsedContent.getJsonArray(FIELDS_KEY)).isEmpty();
+      context.completeNow();
+    })));
   }
 
   @Test
-  public void shouldBuildPayloadWhenTitleNotExistsInParsedRecord(TestContext context) throws IOException {
-    Async async = context.async();
-    Record aRecord = new Record().withRecordType(Record.RecordType.MARC_BIB).withParsedRecord(
-      new ParsedRecord().withId(UUID.randomUUID().toString()).withContent("{\"leader\":\"01240cas a2200397   4500\",\"fields\":[]}"));
-    when(mappingRuleCache.get(new MappingRuleCacheKey(TENANT_ID, aRecord.getRecordType())))
-      .thenReturn(Future.succeededFuture(Optional.of(new JsonObject(TestUtil.readFileFromPath(MAPPING_RULES_PATH)))));
+  @DisplayName("should build error payload without parsed record when title is absent in parsed record")
+  void shouldBuildPayloadWithoutParsedRecord_whenTitleIsAbsent(VertxTestContext context) throws IOException {
+    // given
+    Record marcBibRecord = new Record().withRecordType(Record.RecordType.MARC_BIB).withParsedRecord(
+      new ParsedRecord().withId(UUID.randomUUID().toString())
+        .withContent("{\"leader\":\"01240cas a2200397   4500\",\"fields\":[]}"));
+    stubMappingRules(marcBibRecord, Optional.of(mappingRules()));
 
-    Future<DataImportEventPayload> payloadFuture = payloadBuilder.buildEventPayload(new RecordTooLargeException(LARGE_PAYLOAD_ERROR_MESSAGE),
-      getOkapiParams(), JOB_EXECUTION_ID, aRecord);
+    // when
+    Future<DataImportEventPayload> future = buildTooLargeEventPayload(marcBibRecord);
 
-    payloadFuture.onComplete(ar -> {
-      DataImportEventPayload result = ar.result();
-      assertEquals(DI_ERROR.value(), result.getEventType());
-      assertTrue(result.getContext().containsKey(ERROR_KEY));
-
-      Record resRecordWithNoTitle = getRecordFromContext(result);
-      assertNull(resRecordWithNoTitle.getParsedRecord());
-      async.complete();
-    });
+    // then
+    future.onComplete(context.succeeding(result -> context.verify(() -> {
+      assertThat(result.getEventType()).isEqualTo(DI_ERROR.value());
+      assertThat(result.getContext()).containsKey(DataImportContextKeys.ERROR);
+      assertThat(recordFromContext(result, EntityType.MARC_BIBLIOGRAPHIC).getParsedRecord()).isNull();
+      context.completeNow();
+    })));
   }
 
-  private ConnectionParams getOkapiParams() {
-    HashMap<String, String> headers = new HashMap<>();
-    headers.put(XOkapiHeaders.URL, "http://localhost");
-    headers.put(XOkapiHeaders.TENANT, TENANT_ID);
-    headers.put(XOkapiHeaders.TOKEN, TOKEN);
-    return new ConnectionParams(headers);
+  private void stubMappingRules(Record record, Optional<JsonObject> mappingRules) {
+    when(mappingRuleCache.get(new MappingRuleCacheKey(TENANT_ID, record.getRecordType())))
+      .thenReturn(Future.succeededFuture(mappingRules));
   }
 
-  private Record getRecordFromFile() throws IOException {
-    String parsedRecordContent = TestUtil.readFileFromPath(PARSED_RECORD_PATH);
-    return new Record()
-      .withRecordType(Record.RecordType.MARC_BIB)
-      .withParsedRecord(new ParsedRecord().withContent(parsedRecordContent));
+  private Future<DataImportEventPayload> buildTooLargeEventPayload(Record record) {
+    return payloadBuilder.buildEventPayload(new RecordTooLargeException(LARGE_PAYLOAD_ERROR_MESSAGE),
+      okapiParams(TENANT_ID, TOKEN), JOB_EXECUTION_ID, record);
   }
 
-  private Record getRecordFromContext(DataImportEventPayload eventPayload) {
-    String recordStr = eventPayload.getContext().get(EntityType.MARC_BIBLIOGRAPHIC.value());
-    return Json.decodeValue(recordStr, Record.class);
+  private static JsonObject mappingRules() throws IOException {
+    return new JsonObject(TestResources.readString(MAPPING_RULES_PATH));
+  }
+
+  private static Record marcBibRecordFromFile() throws IOException {
+    return recordWithParsedContentFromFile(Record.RecordType.MARC_BIB, PARSED_RECORD_PATH);
   }
 }

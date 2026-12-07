@@ -3,18 +3,17 @@ package org.folio.dao;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
-import org.folio.rest.jaxrs.model.IncomingRecord;
-
 import java.util.List;
 import java.util.Optional;
+import org.folio.rest.jaxrs.model.IncomingRecord;
 
 /**
- * DAO interface for the {@link IncomingRecord} entity
+ * DAO interface for the {@link IncomingRecord} entity.
  */
 public interface IncomingRecordDao {
 
   /**
-   * Searches for {@link IncomingRecord} by id
+   * Searches for {@link IncomingRecord} by id.
    *
    * @param id incomingRecord id
    * @return optional of incomingRecord
@@ -22,7 +21,7 @@ public interface IncomingRecordDao {
   Future<Optional<IncomingRecord>> getById(String id, String tenantId);
 
   /**
-   * Saves {@link IncomingRecord} entities into DB
+   * Saves {@link IncomingRecord} entities into DB.
    *
    * @param incomingRecords {@link IncomingRecord} entities to save
    * @param tenantId        tenant id

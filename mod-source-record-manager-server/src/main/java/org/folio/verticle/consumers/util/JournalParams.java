@@ -14,32 +14,15 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.apache.commons.collections4.CollectionUtils;
-
 import org.folio.DataImportEventPayload;
 import org.folio.rest.jaxrs.model.DataImportEventTypes;
 import org.folio.rest.jaxrs.model.JournalRecord;
 
-public class JournalParams {
+public record JournalParams(JournalRecord.ActionType journalActionType, JournalRecord.EntityType journalEntityType,
+                            JournalRecord.ActionStatus journalActionStatus) {
 
-  public final JournalRecord.ActionType journalActionType;
-  public final JournalRecord.EntityType journalEntityType;
-  public final JournalRecord.ActionStatus journalActionStatus;
-
-  public JournalParams(JournalRecord.ActionType journalActionType,
-                       JournalRecord.EntityType journalEntityType,
-                       JournalRecord.ActionStatus journalActionStatus) {
-    this.journalActionType = journalActionType;
-    this.journalEntityType = journalEntityType;
-    this.journalActionStatus = journalActionStatus;
-  }
-
-  private interface IJournalParams {
-    Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload);
-  }
-
-  public enum JournalParamsEnum implements IJournalParams {
+  public enum JournalParamsEnum implements JournalParamsInterface {
 
     DI_SRS_MARC_BIB_RECORD_UPDATED {
       @Override
@@ -144,6 +127,7 @@ public class JournalParams {
       }
     },
     DI_MARC_FOR_DELETE_RECEIVED { //added for correct processing of DI_ERROR event raised before the record was deleted
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(DELETE,
@@ -191,7 +175,9 @@ public class JournalParams {
           JournalRecord.ActionStatus.COMPLETED));
       }
     },
-    DI_SRS_MARC_AUTHORITY_RECORD_MODIFIED_READY_FOR_POST_PROCESSING { //added for correct processing of DI_ERROR event when Authority record update fails
+    DI_SRS_MARC_AUTHORITY_RECORD_MODIFIED_READY_FOR_POST_PROCESSING {
+      //added for correct processing of DI_ERROR event when Authority record update fails
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(UPDATE,
@@ -199,7 +185,9 @@ public class JournalParams {
           JournalRecord.ActionStatus.COMPLETED));
       }
     },
-    DI_SRS_MARC_HOLDINGS_RECORD_MODIFIED_READY_FOR_POST_PROCESSING { //added for correct processing of DI_ERROR event when Holdings record update fails
+    DI_SRS_MARC_HOLDINGS_RECORD_MODIFIED_READY_FOR_POST_PROCESSING {
+      //added for correct processing of DI_ERROR event when Holdings record update fails
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(UPDATE,
@@ -215,7 +203,9 @@ public class JournalParams {
           JournalRecord.ActionStatus.COMPLETED));
       }
     },
-    DI_INVENTORY_HOLDINGS_CREATED_READY_FOR_POST_PROCESSING { //added for correct processing of DI_ERROR event when Holdings record creation fails
+    DI_INVENTORY_HOLDINGS_CREATED_READY_FOR_POST_PROCESSING {
+      //added for correct processing of DI_ERROR event when Holdings record creation fails
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(CREATE,
@@ -223,7 +213,9 @@ public class JournalParams {
           JournalRecord.ActionStatus.COMPLETED));
       }
     },
-    DI_INVENTORY_HOLDINGS_UPDATED_READY_FOR_POST_PROCESSING { //added for correct processing of DI_ERROR event when Holdings record update fails
+    DI_INVENTORY_HOLDINGS_UPDATED_READY_FOR_POST_PROCESSING {
+      //added for correct processing of DI_ERROR event when Holdings record update fails
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(UPDATE,
@@ -231,7 +223,9 @@ public class JournalParams {
           JournalRecord.ActionStatus.COMPLETED));
       }
     },
-    DI_INVENTORY_AUTHORITY_CREATED_READY_FOR_POST_PROCESSING { //added for correct processing of DI_ERROR event when Authority record creation fails
+    DI_INVENTORY_AUTHORITY_CREATED_READY_FOR_POST_PROCESSING {
+      //added for correct processing of DI_ERROR event when Authority record creation fails
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(CREATE,
@@ -239,7 +233,9 @@ public class JournalParams {
           JournalRecord.ActionStatus.COMPLETED));
       }
     },
-    DI_INVENTORY_AUTHORITY_UPDATED_READY_FOR_POST_PROCESSING { //added for correct processing of DI_ERROR event when Authority record update fails
+    DI_INVENTORY_AUTHORITY_UPDATED_READY_FOR_POST_PROCESSING {
+      //added for correct processing of DI_ERROR event when Authority record update fails
+
       @Override
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return Optional.of(new JournalParams(UPDATE,
@@ -419,8 +415,8 @@ public class JournalParams {
       public Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload) {
         return eventPayload.getEventsChain().stream().reduce((first, second) -> second)
           .filter(lastEventType -> lastEventType.equals(DataImportEventTypes.DI_INVENTORY_INSTANCE_CREATED.value())
-            || lastEventType.equals(DataImportEventTypes.DI_INVENTORY_HOLDING_CREATED.value())
-            || lastEventType.equals(DataImportEventTypes.DI_INVENTORY_ITEM_CREATED.value()))
+                                   || lastEventType.equals(DataImportEventTypes.DI_INVENTORY_HOLDING_CREATED.value())
+                                   || lastEventType.equals(DataImportEventTypes.DI_INVENTORY_ITEM_CREATED.value()))
           .map(NAMES::get)
           .flatMap(journalParamsEnumItem -> journalParamsEnumItem.getJournalParams(eventPayload));
       }
@@ -447,13 +443,16 @@ public class JournalParams {
             sourceRecordType = JournalRecord.EntityType.MARC_HOLDINGS;
           } else if (eventPayload.getContext().containsKey(JournalRecord.EntityType.MARC_AUTHORITY.value())) {
             sourceRecordType = JournalRecord.EntityType.MARC_AUTHORITY;
-          } else sourceRecordType = JournalRecord.EntityType.MARC_BIBLIOGRAPHIC;
+          } else {
+            sourceRecordType = JournalRecord.EntityType.MARC_BIBLIOGRAPHIC;
+          }
           return Optional.of(new JournalParams(CREATE, sourceRecordType, ERROR));
         }
 
         String lastEventType = eventPayload.getEventsChain().stream().reduce((first, second) -> second).get();
         return JournalParamsEnum.getValue(lastEventType).getJournalParams(eventPayload)
-          .map(journalParams -> new JournalParams(journalParams.journalActionType, journalParams.journalEntityType, ERROR));
+          .map(journalParams -> new JournalParams(journalParams.journalActionType, journalParams.journalEntityType,
+            ERROR));
       }
     };
 
@@ -463,10 +462,14 @@ public class JournalParams {
     public static JournalParamsEnum getValue(final String name) {
       JournalParamsEnum value = NAMES.get(name);
       if (null == value) {
-        throw new IllegalArgumentException(String.format("'%s' has no corresponding value. Accepted values: %s", name, Arrays.asList(values())));
+        throw new IllegalArgumentException(
+          String.format("'%s' has no corresponding value. Accepted values: %s", name, Arrays.asList(values())));
       }
       return value;
     }
+  }
 
+  private interface JournalParamsInterface {
+    Optional<JournalParams> getJournalParams(DataImportEventPayload eventPayload);
   }
 }

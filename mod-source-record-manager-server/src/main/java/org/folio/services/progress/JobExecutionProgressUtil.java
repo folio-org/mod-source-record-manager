@@ -3,12 +3,12 @@ package org.folio.services.progress;
 import io.vertx.core.Vertx;
 import io.vertx.core.eventbus.DeliveryOptions;
 import io.vertx.core.eventbus.MessageProducer;
+import lombok.experimental.UtilityClass;
 
+@UtilityClass
 public class JobExecutionProgressUtil {
 
   public static final String BATCH_JOB_PROGRESS_ADDRESS = "batchJobProgress";
-
-  private JobExecutionProgressUtil() {}
 
   /**
    * Creates a message producer that will enqueue {@link BatchableJobExecutionProgress} objects
@@ -21,10 +21,9 @@ public class JobExecutionProgressUtil {
   }
 
   /**
-   * Register needed message codecs for job execution progress processing
+   * Register needed message codecs for job execution progress processing.
    */
   public static void registerCodecs(Vertx vertx) {
     vertx.eventBus().registerCodec(new BatchableJobExecutionProgressCodec());
   }
-
 }

@@ -16,6 +16,7 @@
 
 ### Tech Dept
 * Create Integration test - Sorting No File name records on data import logs ([MODSOURMAN-1467](https://folio-org.atlassian.net/browse/MODSOURMAN-1467))
+* Migrate tests to JUnit 6 ([MODSOURMAN-1450](https://folio-org.atlassian.net/browse/MODSOURMAN-1450))
 
 ### Dependencies
 * Bump `LIB_NAME` from `OLD_VERSION` to `NEW_VERSION`

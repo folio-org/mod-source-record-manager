@@ -2,7 +2,6 @@ package org.folio.services.entity;
 
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
-
 import org.folio.Record;
 import org.folio.rest.jaxrs.model.JournalRecord;
 
@@ -10,13 +9,13 @@ import org.folio.rest.jaxrs.model.JournalRecord;
 @EqualsAndHashCode
 public class MappingRuleCacheKey {
 
-  private String tenantId;
+  private final String tenantId;
   private Record.RecordType recordType;
 
   public MappingRuleCacheKey(String tenantId, Record.RecordType recordType) {
     this.tenantId = tenantId;
     if (Record.RecordType.MARC_BIB.equals(recordType) || Record.RecordType.MARC_HOLDING.equals(recordType)
-      || Record.RecordType.MARC_AUTHORITY.equals(recordType)) {
+        || Record.RecordType.MARC_AUTHORITY.equals(recordType)) {
       this.recordType = recordType;
     }
   }

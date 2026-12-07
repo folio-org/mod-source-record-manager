@@ -1,23 +1,23 @@
 package org.folio.verticle;
 
-import org.folio.kafka.AsyncRecordHandler;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
-
-import java.util.Arrays;
-import java.util.List;
-
-import org.springframework.context.annotation.Scope;
-import org.springframework.stereotype.Component;
-
 import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_COMPLETED;
 import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
 import static org.springframework.beans.factory.config.BeanDefinition.SCOPE_PROTOTYPE;
 
+import java.util.Arrays;
+import java.util.List;
+import org.folio.kafka.AsyncRecordHandler;
+import org.folio.rest.impl.InitApiImpl;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
+
 /**
  * Verticle to process DI_COMPLETE, DI_ERROR events.
  * Marked with SCOPE_PROTOTYPE to support deploying more than 1 instance.
- * @see org.folio.rest.impl.InitAPIImpl
+ *
+ * @see InitApiImpl
  */
 @Component
 @Scope(SCOPE_PROTOTYPE)
@@ -41,5 +41,4 @@ public class DataImportConsumersVerticle extends AbstractConsumersVerticle<Strin
   public String getDeserializerClass() {
     return "org.apache.kafka.common.serialization.ByteArrayDeserializer";
   }
-
 }

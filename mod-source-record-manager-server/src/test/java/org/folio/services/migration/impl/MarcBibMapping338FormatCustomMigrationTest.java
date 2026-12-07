@@ -1,64 +1,53 @@
 package org.folio.services.migration.impl;
 
-import io.vertx.core.Future;
-import io.vertx.core.json.JsonObject;
-import org.folio.services.MappingRuleService;
-import org.junit.Assert;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.MockitoJUnitRunner;
-
-import java.io.IOException;
-import java.util.Optional;
-
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.folio.Record.RecordType.MARC_BIB;
-import static org.folio.TestUtil.readFileFromPath;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-@RunWith(MockitoJUnitRunner.class)
-public class MarcBibMapping338FormatCustomMigrationTest {
+import io.vertx.core.json.JsonObject;
+import java.io.IOException;
+import org.folio.dataimport.testsupport.io.TestResources;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
 
-  private static final String TENANT_ID = "test";
+class MarcBibMapping338FormatCustomMigrationTest extends AbstractMappingRulesMigrationTest {
+
   private static final String EXISTING_RULE = "src/test/resources/org/folio/mapping/format/unmodified.json";
   private static final String EXPECTED_RULE = "src/test/resources/org/folio/mapping/format/updated.json";
 
-  private @Mock MappingRuleService mappingRuleService;
-  private @InjectMocks MarcBibMapping338FormatCustomMigration migration;
-  private @Captor ArgumentCaptor<String> rulesCaptor;
+  @InjectMocks
+  private MarcBibMapping338FormatCustomMigration migration;
 
+  @DisplayName("should update format rule of field 338 when rule is unmodified")
   @Test
-  public void shouldUpdateFormatRule() throws IOException {
-    var existingRule = readFileFromPath(EXISTING_RULE);
-    var expectedRule = new JsonObject(readFileFromPath(EXPECTED_RULE)).encode();
+  void shouldUpdateFormatRule_whenRuleIsUnmodified() throws IOException {
+    // given
+    givenExistingRules(MARC_BIB, new JsonObject(TestResources.readString(EXISTING_RULE)));
+    givenInternalUpdateSucceeds(MARC_BIB);
+    var expectedRules = readEncodedRules(EXPECTED_RULE);
 
-    when(mappingRuleService.get(eq(MARC_BIB), any())).thenReturn(Future.succeededFuture(
-      Optional.of(new JsonObject(existingRule))));
-    when(mappingRuleService.internalUpdate(anyString(), eq(MARC_BIB), eq(TENANT_ID)))
-      .thenReturn(Future.succeededFuture());
+    // when
+    var result = migration.migrate(TENANT_ID);
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService).internalUpdate(rulesCaptor.capture(), eq(MARC_BIB), eq(TENANT_ID));
-      Assert.assertTrue(ar.succeeded());
-      Assert.assertEquals(expectedRule, rulesCaptor.getValue());
-    });
+    // then
+    assertRulesUpdated(result, MARC_BIB, expectedRules);
   }
 
+  @DisplayName("should not update rules when no mapping rules exist")
   @Test
-  public void shouldDoNothingIfNoRulesExist() {
-    when(mappingRuleService.get(eq(MARC_BIB), any())).thenReturn(Future.succeededFuture(Optional.empty()));
+  void shouldNotUpdateRules_whenNoRulesExist() {
+    // given
+    givenNoRules(MARC_BIB);
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService, never()).update(any(), any(), any());
-      Assert.assertTrue(ar.succeeded());
-    });
+    // when
+    var result = migration.migrate(TENANT_ID);
+
+    // then
+    assertThat(result.succeeded()).isTrue();
+    verify(mappingRuleService, never()).update(any(), any(), any());
+    verify(mappingRuleService, never()).internalUpdate(any(), any(), any());
   }
 }

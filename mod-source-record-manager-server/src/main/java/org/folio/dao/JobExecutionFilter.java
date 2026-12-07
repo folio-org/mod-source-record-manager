@@ -1,33 +1,32 @@
 package org.folio.dao;
 
-import org.folio.rest.jaxrs.model.JobExecution;
-import org.folio.rest.jaxrs.model.JobExecutionDto;
+import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
+import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static org.apache.commons.lang3.StringUtils.isNotEmpty;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.COMPLETED_DATE_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.FILE_NAME_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.HRID_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.IS_DELETED_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.JOB_PROFILE_HIDDEN_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.JOB_PROFILE_ID_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.JOB_PROFILE_NAME_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.STATUS_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.SUBORDINATION_TYPE_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.UI_STATUS_FIELD;
+import static org.folio.dao.util.JobExecutionDatabaseConstants.USER_ID_FIELD;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
-
-import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
-import static org.apache.commons.lang3.StringUtils.EMPTY;
-import static org.apache.commons.lang3.StringUtils.isNotEmpty;
-import static org.folio.dao.util.JobExecutionDBConstants.COMPLETED_DATE_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.FILE_NAME_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.HRID_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.IS_DELETED_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.JOB_PROFILE_HIDDEN_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.JOB_PROFILE_ID_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.JOB_PROFILE_NAME_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.STATUS_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.SUBORDINATION_TYPE_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.UI_STATUS_FIELD;
-import static org.folio.dao.util.JobExecutionDBConstants.USER_ID_FIELD;
+import org.folio.rest.jaxrs.model.JobExecution;
+import org.folio.rest.jaxrs.model.JobExecutionDto;
 
 public class JobExecutionFilter {
   public static final String LIKE = "LIKE";
   public static final String ILIKE = "ILIKE";
   private static final String NOT = "NOT";
-  private SimpleDateFormat formatter = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'");
+  private final SimpleDateFormat formatter = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'");
   private List<JobExecution.Status> statusAny;
   private List<String> profileIdNotAny;
   private JobExecution.Status statusNot;
@@ -87,7 +86,8 @@ public class JobExecutionFilter {
     return this;
   }
 
-  public JobExecutionFilter withSubordinationTypeNotAny(List<JobExecutionDto.SubordinationType> subordinationTypeNotAny) {
+  public JobExecutionFilter withSubordinationTypeNotAny(
+    List<JobExecutionDto.SubordinationType> subordinationTypeNotAny) {
     this.subordinationTypeNotAny = subordinationTypeNotAny;
     return this;
   }
@@ -109,6 +109,16 @@ public class JobExecutionFilter {
 
   public String buildCriteria() {
     StringBuilder conditionBuilder = new StringBuilder("TRUE");
+    addStatusConditions(conditionBuilder);
+    addPatternConditions(conditionBuilder);
+    addValueConditions(conditionBuilder);
+    addCompletedDateConditions(conditionBuilder);
+    addCondition(conditionBuilder, buildNotBoolCondition(JOB_PROFILE_HIDDEN_FIELD));
+    addCondition(conditionBuilder, buildNotBoolCondition(IS_DELETED_FIELD));
+    return conditionBuilder.toString();
+  }
+
+  private void addStatusConditions(StringBuilder conditionBuilder) {
     if (isNotEmpty(statusAny)) {
       List<String> statuses = statusAny.stream()
         .map(JobExecution.Status::toString)
@@ -129,9 +139,13 @@ public class JobExecutionFilter {
 
       addCondition(conditionBuilder, buildInCondition(UI_STATUS_FIELD, uiStatuses));
     }
+  }
+
+  private void addPatternConditions(StringBuilder conditionBuilder) {
     if (isNotEmpty(hrIdPattern) && isNotEmpty(fileNamePattern)) {
-      conditionBuilder.append(String.format(" AND (%s OR %s)", buildCaseSensitiveLikeCondition(HRID_FIELD, hrIdPattern, false),
-        buildCaseInsensitiveLikeCondition(FILE_NAME_FIELD, fileNamePattern, false)));
+      conditionBuilder.append(
+        String.format(" AND (%s OR %s)", buildCaseSensitiveLikeCondition(HRID_FIELD, hrIdPattern, false),
+          buildCaseInsensitiveLikeCondition(FILE_NAME_FIELD, fileNamePattern, false)));
     } else {
       if (isNotEmpty(hrIdPattern)) {
         addCondition(conditionBuilder, buildCaseSensitiveLikeCondition(HRID_FIELD, hrIdPattern, false));
@@ -141,8 +155,12 @@ public class JobExecutionFilter {
       }
     }
     if (isNotEmpty(excludeJobProfileName)) {
-      addCondition(conditionBuilder, buildCaseInsensitiveLikeCondition(JOB_PROFILE_NAME_FIELD, excludeJobProfileName, true));
+      addCondition(conditionBuilder,
+        buildCaseInsensitiveLikeCondition(JOB_PROFILE_NAME_FIELD, excludeJobProfileName, true));
     }
+  }
+
+  private void addValueConditions(StringBuilder conditionBuilder) {
     if (isNotEmpty(fileNameNotAny)) {
       addCondition(conditionBuilder, buildNotInCondition(FILE_NAME_FIELD, fileNameNotAny));
     }
@@ -150,21 +168,24 @@ public class JobExecutionFilter {
       addCondition(conditionBuilder, buildInCondition(JOB_PROFILE_ID_FIELD, profileIdAny));
     }
     if (isNotEmpty(subordinationTypeNotAny)) {
-      List<String> subordinationTypes = subordinationTypeNotAny.stream().map(JobExecutionDto.SubordinationType::value).toList();
+      List<String> subordinationTypes =
+        subordinationTypeNotAny.stream().map(JobExecutionDto.SubordinationType::value).toList();
       addCondition(conditionBuilder, buildNotInCondition(SUBORDINATION_TYPE_FIELD, subordinationTypes));
     }
     if (isNotEmpty(userId)) {
       addCondition(conditionBuilder, buildEqualCondition(USER_ID_FIELD, userId));
     }
+  }
+
+  private void addCompletedDateConditions(StringBuilder conditionBuilder) {
     if (completedAfter != null) {
-      addCondition(conditionBuilder, buildGreaterThanOrEqualCondition(COMPLETED_DATE_FIELD, formatter.format(completedAfter)));
+      addCondition(conditionBuilder,
+        buildGreaterThanOrEqualCondition(COMPLETED_DATE_FIELD, formatter.format(completedAfter)));
     }
     if (completedBefore != null) {
-      addCondition(conditionBuilder, buildLessThanOrEqualCondition(COMPLETED_DATE_FIELD, formatter.format(completedBefore)));
+      addCondition(conditionBuilder,
+        buildLessThanOrEqualCondition(COMPLETED_DATE_FIELD, formatter.format(completedBefore)));
     }
-    addCondition(conditionBuilder, buildNotBoolCondition(JOB_PROFILE_HIDDEN_FIELD));
-    addCondition(conditionBuilder, buildNotBoolCondition(IS_DELETED_FIELD));
-    return conditionBuilder.toString();
   }
 
   private void addCondition(StringBuilder conditionBuilder, String condition) {
@@ -221,5 +242,4 @@ public class JobExecutionFilter {
     String denyOperator = denial ? NOT : EMPTY;
     return String.format("%s::text %s %s '%s'", columnName, denyOperator, likeOperator, preparedLikePattern);
   }
-
 }

@@ -6,7 +6,7 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Journal Service interface
+ * Journal Service interface.
  */
 @ProxyGen
 public interface JournalService {
@@ -18,7 +18,7 @@ public interface JournalService {
   }
 
   /**
-   * Saves {@link org.folio.rest.jaxrs.model.JournalRecord} journal record entity based on json object
+   * Saves {@link org.folio.rest.jaxrs.model.JournalRecord} journal record entity based on json object.
    *
    * @param journalRecord - journal record, which will be saved
    * @param tenantId      - tenant id
@@ -26,11 +26,11 @@ public interface JournalService {
   void save(JsonObject journalRecord, String tenantId);
 
   /**
-   * Saves set of {@link org.folio.rest.jaxrs.model.JournalRecord} entities
+   * Saves set of {@link org.folio.rest.jaxrs.model.JournalRecord} entities.
    *
    * @param journalRecords json array that contains journalRecords as json objects
    * @param tenantId       tenant id
-   * @throws IllegalArgumentException if the JournalRecord json from journalRecords cannot be mapped to JournalRecord entity
+   * @throws IllegalArgumentException if the JournalRecord json from journalRecords cannot be mapped to JournalRecord
    */
   void saveBatch(JsonArray journalRecords, String tenantId);
 }

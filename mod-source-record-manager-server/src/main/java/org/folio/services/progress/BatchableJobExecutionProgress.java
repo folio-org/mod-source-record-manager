@@ -5,29 +5,17 @@ import org.folio.dataimport.util.ConnectionParams;
 import org.folio.rest.jaxrs.model.JobExecutionProgress;
 
 /**
- * Class that enforces the presence of tenant ID and Job execution ID. These values must be present for appropriate batch
- * processing.
+ * Class that enforces the presence of tenant ID and Job execution ID.
+ * These values must be present for appropriate batch processing.
  */
-public class BatchableJobExecutionProgress {
-  private final JobExecutionProgress jobExecutionProgress;
-  private final ConnectionParams params;
+public record BatchableJobExecutionProgress(ConnectionParams params, JobExecutionProgress jobExecutionProgress) {
 
-  public BatchableJobExecutionProgress(ConnectionParams params, JobExecutionProgress jobExecutionProgress) {
+  public BatchableJobExecutionProgress {
     if (params == null || StringUtils.isBlank(params.getTenantId())) {
       throw new IllegalArgumentException("Tenant ID must be set in Okapi connection parameters");
     }
     if (jobExecutionProgress == null || StringUtils.isBlank(jobExecutionProgress.getJobExecutionId())) {
       throw new IllegalArgumentException("job execution id must be set on JobExecutionProgress object");
     }
-    this.params = params;
-    this.jobExecutionProgress = jobExecutionProgress;
-  }
-
-  public JobExecutionProgress getJobExecutionProgress() {
-    return jobExecutionProgress;
-  }
-
-  public ConnectionParams getParams() {
-    return params;
   }
 }

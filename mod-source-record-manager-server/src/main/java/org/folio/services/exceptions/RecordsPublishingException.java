@@ -1,8 +1,7 @@
 package org.folio.services.exceptions;
 
-import org.folio.rest.jaxrs.model.Record;
-
 import java.util.List;
+import org.folio.rest.jaxrs.model.Record;
 
 /**
  * Exception that accumulates records that published to Kafka with errors. This exception used in error handlers to

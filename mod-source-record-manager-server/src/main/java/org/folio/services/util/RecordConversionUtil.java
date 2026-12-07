@@ -1,12 +1,13 @@
 package org.folio.services.util;
 
+import lombok.experimental.UtilityClass;
 import org.folio.rest.jaxrs.model.EntityType;
 import org.folio.rest.jaxrs.model.Record;
 
+@UtilityClass
 public class RecordConversionUtil {
-  public static final String RECORDS = "records";
 
-  private RecordConversionUtil() { }
+  public static final String RECORDS = "records";
 
   /**
    * Gets entity type by the record type.
@@ -15,16 +16,11 @@ public class RecordConversionUtil {
    * @return entity type
    */
   public static EntityType getEntityType(Record record) {
-    switch (record.getRecordType()) {
-      case MARC_BIB:
-        return EntityType.MARC_BIBLIOGRAPHIC;
-      case MARC_AUTHORITY:
-        return EntityType.MARC_AUTHORITY;
-      case MARC_HOLDING:
-        return EntityType.MARC_HOLDINGS;
-      case EDIFACT:
-      default:
-        return EntityType.EDIFACT_INVOICE;
-    }
+    return switch (record.getRecordType()) {
+      case MARC_BIB -> EntityType.MARC_BIBLIOGRAPHIC;
+      case MARC_AUTHORITY -> EntityType.MARC_AUTHORITY;
+      case MARC_HOLDING -> EntityType.MARC_HOLDINGS;
+      default -> EntityType.EDIFACT_INVOICE;
+    };
   }
 }

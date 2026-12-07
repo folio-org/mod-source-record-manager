@@ -10,12 +10,12 @@ import org.mockito.stubbing.Answer;
  */
 public class GenericHandlerAnswer<H, R> implements Answer<R> {
 
-  private H handlerResult;
-  private int argumentIndex;
+  private final H handlerResult;
+  private final int argumentIndex;
   private R returnResult;
 
   /**
-   * Constructor
+   * Constructor.
    *
    * @param handlerResult        result to pass to handler
    * @param handlerArgumentIndex index of handler in mocked method
@@ -26,7 +26,7 @@ public class GenericHandlerAnswer<H, R> implements Answer<R> {
   }
 
   /**
-   * Constructor
+   * Constructor.
    *
    * @param handlerResult        result to pass to handler
    * @param handlerArgumentIndex index of handler in mocked method

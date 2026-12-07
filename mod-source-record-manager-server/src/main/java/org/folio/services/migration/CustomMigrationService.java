@@ -15,7 +15,8 @@ public class CustomMigrationService {
 
   private final RuleMigrationChangeLogDao ruleMigrationChangeLogDao;
 
-  public CustomMigrationService(List<CustomMigration> migrationList, RuleMigrationChangeLogDao ruleMigrationChangeLogDao) {
+  public CustomMigrationService(List<CustomMigration> migrationList,
+                                RuleMigrationChangeLogDao ruleMigrationChangeLogDao) {
     this.migrationList = migrationList.stream()
       .sorted(Comparator.comparing(CustomMigration::getOrder))
       .toList();
@@ -42,7 +43,6 @@ public class CustomMigrationService {
       .onSuccess(v -> log.info("Custom migrations completed successfully for tenant {}", tenantId))
       .onFailure(e -> log.error("Custom migrations failed for tenant: {}", tenantId, e));
   }
-
 
   private Future<Void> runCustomMigration(String tenantId, CustomMigration migration, Future<Void> result) {
     return result

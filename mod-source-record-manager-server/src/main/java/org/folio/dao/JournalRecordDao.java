@@ -1,22 +1,21 @@
 package org.folio.dao;
 
 import io.vertx.core.Future;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 import org.folio.rest.jaxrs.model.JobExecutionSummaryDto;
 import org.folio.rest.jaxrs.model.JournalRecord;
 import org.folio.rest.jaxrs.model.RecordProcessingLogDto;
 import org.folio.rest.jaxrs.model.RecordProcessingLogDtoCollection;
 
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
-
 /**
- * DAO interface for the JournalRecord entity
+ * DAO interface for the JournalRecord entity.
  */
 public interface JournalRecordDao {
 
   /**
-   * Saves JournalRecord entity to DB
+   * Saves JournalRecord entity to DB.
    *
    * @param journalRecord journalRecord entity to save
    * @param tenantId      tenant id
@@ -25,16 +24,16 @@ public interface JournalRecordDao {
   Future<String> save(JournalRecord journalRecord, String tenantId);
 
   /**
-   * Saves chunk of JournalRecord entities to DB
+   * Saves chunk of JournalRecord entities to DB.
    *
-   * @param journalRecords  List of JournalRecord entities to save
-   * @param tenantId        tenant id
+   * @param journalRecords List of JournalRecord entities to save
+   * @param tenantId       tenant id
    * @return future with created JournalRecord entities
    */
   Future<Void> saveBatch(Collection<JournalRecord> journalRecords, String tenantId);
 
   /**
-   * Searches for JournalRecord entities by jobExecutionId and sorts them using specified sort criteria and direction
+   * Searches for JournalRecord entities by jobExecutionId and sorts them using specified sort criteria and direction.
    *
    * @param jobExecutionId job execution id
    * @param sortBy         sort criteria
@@ -45,7 +44,7 @@ public interface JournalRecordDao {
   Future<List<JournalRecord>> getByJobExecutionId(String jobExecutionId, String sortBy, String order, String tenantId);
 
   /**
-   * Deletes journal records associated with job execution by specified jobExecutionId
+   * Deletes journal records associated with job execution by specified jobExecutionId.
    *
    * @param jobExecutionId job execution id
    * @param tenantId       tenant id
@@ -54,7 +53,8 @@ public interface JournalRecordDao {
   Future<Boolean> deleteByJobExecutionId(String jobExecutionId, String tenantId);
 
   /**
-   * Searches for RecordProcessingLogDtoCollection by jobExecutionId and sorts them using specified sort criteria and direction
+   * Searches for RecordProcessingLogDtoCollection by jobExecutionId
+   * and sorts them using specified sort criteria and direction.
    *
    * @param jobExecutionId job execution id
    * @param sortBy         sorting criteria
@@ -66,10 +66,13 @@ public interface JournalRecordDao {
    * @param tenantId       tenantId
    * @return future with JobLogEntryDto collection
    */
-  Future<RecordProcessingLogDtoCollection> getRecordProcessingLogDtoCollection(String jobExecutionId, String sortBy, String order, boolean errorsOnly, String entityType, int limit, int offset, String tenantId);
+  Future<RecordProcessingLogDtoCollection> getRecordProcessingLogDtoCollection(String jobExecutionId, String sortBy,
+                                                                               String order, boolean errorsOnly,
+                                                                               String entityType, int limit, int offset,
+                                                                               String tenantId);
 
   /**
-   * Searches for RecordProcessingLogDto entities by jobExecutionId and recordId
+   * Searches for RecordProcessingLogDto entities by jobExecutionId and recordId.
    *
    * @param jobExecutionId job execution id
    * @param recordId       record id
@@ -79,7 +82,7 @@ public interface JournalRecordDao {
   Future<RecordProcessingLogDto> getRecordProcessingLogDto(String jobExecutionId, String recordId, String tenantId);
 
   /**
-   * Returns JobExecutionSummaryDto for job execution by {@code jobExecutionId}
+   * Returns JobExecutionSummaryDto for job execution by {@code jobExecutionId}.
    *
    * @param jobExecutionId job execution id
    * @param tenantId       tenantId
@@ -88,12 +91,14 @@ public interface JournalRecordDao {
   Future<Optional<JobExecutionSummaryDto>> getJobExecutionSummaryDto(String jobExecutionId, String tenantId);
 
   /**
-   * Updates JournalRecords error-field by orderId and jobExecutionId
+   * Updates JournalRecords error-field by orderId and jobExecutionId.
+   *
    * @param jobExecutionId job execution id
-   * @param orderId orderId
-   * @param error current error message which should be set
-   * @param tenantId tenantId
+   * @param orderId        orderId
+   * @param error          current error message which should be set
+   * @param tenantId       tenantId
    * @return future with number of updated JournalRecords
    */
-  Future<Integer> updateErrorJournalRecordsByOrderIdAndJobExecution(String jobExecutionId, String orderId, String error, String tenantId);
+  Future<Integer> updateErrorJournalRecordsByOrderIdAndJobExecution(String jobExecutionId, String orderId, String error,
+                                                                    String tenantId);
 }

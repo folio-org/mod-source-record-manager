@@ -1,6 +1,8 @@
 package org.folio.services;
 
 import io.vertx.core.Future;
+import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.folio.dao.JournalRecordDao;
 import org.folio.rest.jaxrs.model.JobExecutionSummaryDto;
@@ -9,9 +11,6 @@ import org.folio.rest.jaxrs.model.JournalRecordCollection;
 import org.folio.rest.jaxrs.model.RecordProcessingLogDto;
 import org.folio.rest.jaxrs.model.RecordProcessingLogDtoCollection;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
-import java.util.Optional;
 
 /**
  * Implementation of the JournalRecordService.
@@ -30,7 +29,8 @@ public class JournalRecordServiceImpl implements JournalRecordService {
   }
 
   @Override
-  public Future<JournalRecordCollection> getJobExecutionJournalRecords(String jobExecutionId, String sortBy, String order, String tenantId) {
+  public Future<JournalRecordCollection> getJobExecutionJournalRecords(String jobExecutionId, String sortBy,
+                                                                       String order, String tenantId) {
     return journalRecordDao.getByJobExecutionId(jobExecutionId, sortBy, order, tenantId)
       .map(journalRecords -> new JournalRecordCollection()
         .withJournalRecords(journalRecords)
@@ -38,12 +38,18 @@ public class JournalRecordServiceImpl implements JournalRecordService {
   }
 
   @Override
-  public Future<RecordProcessingLogDtoCollection> getRecordProcessingLogDtoCollection(String jobExecutionId, String sortBy, String order, boolean errorsOnly, String entityType, int limit, int offset, String tenantId) {
-    return journalRecordDao.getRecordProcessingLogDtoCollection(jobExecutionId, sortBy, order, errorsOnly, entityType, limit, offset, tenantId);
+  public Future<RecordProcessingLogDtoCollection> getRecordProcessingLogDtoCollection(String jobExecutionId,
+                                                                                      String sortBy, String order,
+                                                                                      boolean errorsOnly,
+                                                                                      String entityType, int limit,
+                                                                                      int offset, String tenantId) {
+    return journalRecordDao.getRecordProcessingLogDtoCollection(jobExecutionId, sortBy, order, errorsOnly, entityType,
+      limit, offset, tenantId);
   }
 
   @Override
-  public Future<RecordProcessingLogDto> getRecordProcessingLogDto(String jobExecutionId, String recordId, String tenantId) {
+  public Future<RecordProcessingLogDto> getRecordProcessingLogDto(String jobExecutionId, String recordId,
+                                                                  String tenantId) {
     return journalRecordDao.getRecordProcessingLogDto(jobExecutionId, recordId, tenantId);
   }
 
@@ -53,7 +59,8 @@ public class JournalRecordServiceImpl implements JournalRecordService {
   }
 
   @Override
-  public Future<Integer> updateErrorJournalRecordsByOrderIdAndJobExecution(String jobExecutionId, String orderId, String error, String tenantId) {
+  public Future<Integer> updateErrorJournalRecordsByOrderIdAndJobExecution(String jobExecutionId, String orderId,
+                                                                           String error, String tenantId) {
     return journalRecordDao.updateErrorJournalRecordsByOrderIdAndJobExecution(jobExecutionId, orderId, error, tenantId);
   }
 

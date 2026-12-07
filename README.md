@@ -25,6 +25,11 @@ FOLIO source record manager module.
 
 See that it says "BUILD SUCCESS" near the end.
 
+## Testing
+
+`mvn test` runs the unit tests (`*Test`). `mvn verify` also runs the integration tests (`*IT`), which start
+PostgreSQL and Kafka containers and therefore require Docker.
+
 ## Docker
 
 Build the docker container with:

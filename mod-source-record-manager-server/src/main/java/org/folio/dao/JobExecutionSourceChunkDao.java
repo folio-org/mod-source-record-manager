@@ -1,20 +1,19 @@
 package org.folio.dao;
 
 import io.vertx.core.Future;
-import org.folio.rest.jaxrs.model.JobExecutionSourceChunk;
-
 import java.util.List;
 import java.util.Optional;
+import org.folio.rest.jaxrs.model.JobExecutionSourceChunk;
 
 /**
- * DAO interface for the JobExecutionSourceChunk entity
+ * DAO interface for the JobExecutionSourceChunk entity.
  *
  * @see JobExecutionSourceChunk
  */
 public interface JobExecutionSourceChunkDao {
 
   /**
-   * Saves JobExecutionSourceChunk to database
+   * Saves JobExecutionSourceChunk to database.
    *
    * @param jobExecutionChunk {@link JobExecutionSourceChunk} to save
    * @return future
@@ -22,18 +21,19 @@ public interface JobExecutionSourceChunkDao {
   Future<String> save(JobExecutionSourceChunk jobExecutionChunk, String tenantId);
 
   /**
-   * Searches for {@link JobExecutionSourceChunk} in database by {@code query}
+   * Searches for {@link JobExecutionSourceChunk} in database by {@code query}.
    *
-   * @param jobExecutionId  job execution id
-   * @param isLast is last chunk
-   * @param offset starting index in a list of results
-   * @param limit  limit of records for pagination
+   * @param jobExecutionId job execution id
+   * @param isLast         is last chunk
+   * @param offset         starting index in a list of results
+   * @param limit          limit of records for pagination
    * @return future with list of {@link JobExecutionSourceChunk}
    */
-  Future<List<JobExecutionSourceChunk>> get(String jobExecutionId, boolean isLast, int offset, int limit, String tenantId);
+  Future<List<JobExecutionSourceChunk>> get(String jobExecutionId, boolean isLast, int offset, int limit,
+                                            String tenantId);
 
   /**
-   * Searches JobExecutionSourceChunk by id
+   * Searches JobExecutionSourceChunk by id.
    *
    * @param id id of the JobExecutionSourceChunk entity
    * @return future with JobExecutionSourceChunk
@@ -41,7 +41,7 @@ public interface JobExecutionSourceChunkDao {
   Future<Optional<JobExecutionSourceChunk>> getById(String id, String tenantId);
 
   /**
-   * Updates JobExecutionSourceChunk in DB
+   * Updates JobExecutionSourceChunk in DB.
    *
    * @param jobExecutionChunk entity to update
    * @return future with updated JobExecutionSourceChunk
@@ -49,7 +49,7 @@ public interface JobExecutionSourceChunkDao {
   Future<JobExecutionSourceChunk> update(JobExecutionSourceChunk jobExecutionChunk, String tenantId);
 
   /**
-   * Deletes JobExecutionSourceChunk from DB
+   * Deletes JobExecutionSourceChunk from DB.
    *
    * @param id id of the {@link JobExecutionSourceChunk} to delete
    * @return future with true if succeeded
@@ -77,12 +77,11 @@ public interface JobExecutionSourceChunkDao {
   Future<Boolean> containsErrorChunks(String jobExecutionId, String tenantId);
 
   /**
-   * Deletes all JobExecutionSourceChunks associated with specified jobExecution
+   * Deletes all JobExecutionSourceChunks associated with specified jobExecution.
    *
    * @param jobExecutionId jobExecution id
    * @param tenantId       tenant id
    * @return future with true if succeeded
    */
   Future<Boolean> deleteByJobExecutionId(String jobExecutionId, String tenantId);
-
 }

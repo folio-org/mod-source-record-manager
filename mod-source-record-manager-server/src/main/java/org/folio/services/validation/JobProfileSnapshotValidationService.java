@@ -10,8 +10,8 @@ public interface JobProfileSnapshotValidationService {
    *
    * @param jobProfileSnapshot job profile snapshot
    * @param recordType         source record type
-   * @return {@code true} if the specified job profile snapshot is compatible with specified record type, otherwise {@code false}
+   * @return {@code true} if the specified job profile snapshot
+   *   is compatible with specified record type, otherwise {@code false}
    */
   boolean isJobProfileCompatibleWithRecordType(ProfileSnapshotWrapper jobProfileSnapshot, Record.RecordType recordType);
-
 }

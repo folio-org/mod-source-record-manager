@@ -2,9 +2,7 @@ package org.folio.services;
 
 import static io.vertx.core.Future.failedFuture;
 import static io.vertx.core.Future.succeededFuture;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.hamcrest.Matchers.instanceOf;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -17,8 +15,8 @@ import static org.mockito.Mockito.when;
 
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
-import io.vertx.ext.unit.TestContext;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
+import io.vertx.junit5.VertxExtension;
+import io.vertx.junit5.VertxTestContext;
 import io.vertx.kafka.admin.KafkaAdminClient;
 import io.vertx.kafka.admin.NewTopic;
 import java.util.List;
@@ -27,109 +25,145 @@ import org.apache.kafka.common.errors.TopicExistsException;
 import org.folio.kafka.services.KafkaAdminClientService;
 import org.folio.kafka.services.KafkaEnvironmentProperties;
 import org.folio.kafka.services.KafkaTopic;
-import org.folio.services.kafka.SRMKafkaTopicService;
-import org.folio.services.kafka.support.SRMKafkaTopic;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.folio.services.kafka.SrmKafkaTopicService;
+import org.folio.services.kafka.support.SrmKafkaTopic;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
 
-@RunWith(VertxUnitRunner.class)
-public class KafkaAdminClientServiceTest {
+@ExtendWith(VertxExtension.class)
+class KafkaAdminClientServiceTest {
 
-  private final String STUB_TENANT = "foo-tenant";
+  private static final String STUB_TENANT = "foo-tenant";
+  private final String env = KafkaEnvironmentProperties.environment();
+  private final Set<String> allExpectedTopics = Set.of(
+    env + ".Default.foo-tenant.DI_COMPLETED",
+    env + ".Default.foo-tenant.DI_ERROR",
+    env + ".Default.foo-tenant.DI_SRS_MARC_AUTHORITY_RECORD_CREATED",
+    env + ".Default.foo-tenant.DI_SRS_MARC_HOLDING_RECORD_CREATED",
+    env + ".Default.foo-tenant.DI_RAW_RECORDS_CHUNK_PARSED",
+    env + ".Default.foo-tenant.DI_MARC_FOR_UPDATE_RECEIVED",
+    env + ".Default.foo-tenant.DI_MARC_FOR_DELETE_RECEIVED",
+    env + ".Default.foo-tenant.DI_INCOMING_MARC_BIB_FOR_ORDER_PARSED",
+    env + ".Default.foo-tenant.DI_INCOMING_MARC_BIB_RECORD_PARSED",
+    env + ".Default.foo-tenant.DI_INCOMING_EDIFACT_RECORD_PARSED",
+    env + ".Default.foo-tenant.DI_JOB_COMPLETED",
+    env + ".Default.foo-tenant.DI_JOB_CANCELLED"
+  );
   private KafkaAdminClient mockClient;
   private Vertx vertx;
-  @Mock
-  private SRMKafkaTopicService srmKafkaTopicService;
+  private SrmKafkaTopicService srmKafkaTopicService;
 
-  @Before
-  public void setUp() {
+  @BeforeEach
+  void setUp() {
     vertx = mock(Vertx.class);
     mockClient = mock(KafkaAdminClient.class);
-    srmKafkaTopicService = mock(SRMKafkaTopicService.class);
+    srmKafkaTopicService = mock(SrmKafkaTopicService.class);
     KafkaTopic[] topicObjects = {
-      new SRMKafkaTopic("DI_COMPLETED", 10),
-      new SRMKafkaTopic("DI_ERROR", 10),
-      new SRMKafkaTopic("DI_SRS_MARC_AUTHORITY_RECORD_CREATED", 10),
-      new SRMKafkaTopic("DI_SRS_MARC_HOLDING_RECORD_CREATED", 10),
-      new SRMKafkaTopic("DI_RAW_RECORDS_CHUNK_PARSED", 10),
-      new SRMKafkaTopic("DI_MARC_FOR_UPDATE_RECEIVED", 10),
-      new SRMKafkaTopic("DI_MARC_FOR_DELETE_RECEIVED", 10),
-      new SRMKafkaTopic("DI_INCOMING_MARC_BIB_FOR_ORDER_PARSED", 10),
-      new SRMKafkaTopic("DI_INCOMING_MARC_BIB_RECORD_PARSED", 10),
-      new SRMKafkaTopic("DI_INCOMING_EDIFACT_RECORD_PARSED", 10),
-      new SRMKafkaTopic("DI_JOB_COMPLETED", 10),
-      new SRMKafkaTopic("DI_JOB_CANCELLED", 10)
+      new SrmKafkaTopic("DI_COMPLETED", 10),
+      new SrmKafkaTopic("DI_ERROR", 10),
+      new SrmKafkaTopic("DI_SRS_MARC_AUTHORITY_RECORD_CREATED", 10),
+      new SrmKafkaTopic("DI_SRS_MARC_HOLDING_RECORD_CREATED", 10),
+      new SrmKafkaTopic("DI_RAW_RECORDS_CHUNK_PARSED", 10),
+      new SrmKafkaTopic("DI_MARC_FOR_UPDATE_RECEIVED", 10),
+      new SrmKafkaTopic("DI_MARC_FOR_DELETE_RECEIVED", 10),
+      new SrmKafkaTopic("DI_INCOMING_MARC_BIB_FOR_ORDER_PARSED", 10),
+      new SrmKafkaTopic("DI_INCOMING_MARC_BIB_RECORD_PARSED", 10),
+      new SrmKafkaTopic("DI_INCOMING_EDIFACT_RECORD_PARSED", 10),
+      new SrmKafkaTopic("DI_JOB_COMPLETED", 10),
+      new SrmKafkaTopic("DI_JOB_CANCELLED", 10)
     };
 
     when(srmKafkaTopicService.createTopicObjects()).thenReturn(topicObjects);
   }
 
+  @DisplayName("should retry and create topics when topic exists error is temporary")
   @Test
-  public void shouldCreateTopicIfAlreadyExist(TestContext testContext) {
+  void shouldCreateTopics_whenTopicExistsErrorIsTemporary(VertxTestContext testContext) {
+    // given
     when(mockClient.createTopics(anyList()))
       .thenReturn(failedFuture(new TopicExistsException("x")))
       .thenReturn(failedFuture(new TopicExistsException("y")))
       .thenReturn(failedFuture(new TopicExistsException("z")))
       .thenReturn(succeededFuture());
-    when(mockClient.listTopics()).thenReturn(succeededFuture(Set.of("old")));
-    when(mockClient.close()).thenReturn(succeededFuture());
+    givenListAndCloseSucceed();
 
-    createKafkaTopicsAsync(mockClient)
-      .onComplete(testContext.asyncAssertSuccess(notUsed -> {
-        verify(mockClient, times(4)).listTopics();
-        verify(mockClient, times(4)).createTopics(anyList());
-        verify(mockClient, times(1)).close();
-      }));
+    // when
+    var future = createKafkaTopicsAsync(mockClient);
+
+    // then
+    future.onComplete(testContext.succeeding(notUsed -> testContext.verify(() -> {
+      verify(mockClient, times(4)).listTopics();
+      verify(mockClient, times(4)).createTopics(anyList());
+      verify(mockClient, times(1)).close();
+      testContext.completeNow();
+    })));
   }
 
+  @DisplayName("should fail when topic exists error is permanent")
   @Test
-  public void shouldFailIfExistExceptionIsPermanent(TestContext testContext) {
+  void shouldFail_whenTopicExistsErrorIsPermanent(VertxTestContext testContext) {
+    // given
     when(mockClient.createTopics(anyList())).thenReturn(failedFuture(new TopicExistsException("x")));
-    when(mockClient.listTopics()).thenReturn(succeededFuture(Set.of("old")));
-    when(mockClient.close()).thenReturn(succeededFuture());
+    givenListAndCloseSucceed();
 
-    createKafkaTopicsAsync(mockClient)
-      .onComplete(testContext.asyncAssertFailure(e -> {
-        assertThat(e, instanceOf(TopicExistsException.class));
-        verify(mockClient, times(1)).close();
-      }));
+    // when
+    var future = createKafkaTopicsAsync(mockClient);
+
+    // then
+    future.onComplete(testContext.failing(e -> testContext.verify(() -> {
+      assertThat(e).isInstanceOf(TopicExistsException.class);
+      verify(mockClient, times(1)).close();
+      testContext.completeNow();
+    })));
   }
 
+  @DisplayName("should fail without retry when topic creation fails with another error")
   @Test
-  public void shouldNotCreateTopicOnOther(TestContext testContext) {
+  void shouldFail_whenTopicCreationFailsWithOtherError(VertxTestContext testContext) {
+    // given
     when(mockClient.createTopics(anyList())).thenReturn(failedFuture(new RuntimeException("err msg")));
-    when(mockClient.listTopics()).thenReturn(succeededFuture(Set.of("old")));
-    when(mockClient.close()).thenReturn(succeededFuture());
+    givenListAndCloseSucceed();
 
-    createKafkaTopicsAsync(mockClient)
-      .onComplete(testContext.asyncAssertFailure(cause -> {
-          testContext.assertEquals("err msg", cause.getMessage());
-          verify(mockClient, times(1)).close();
-        }
-      ));
+    // when
+    var future = createKafkaTopicsAsync(mockClient);
+
+    // then
+    future.onComplete(testContext.failing(cause -> testContext.verify(() -> {
+      assertThat(cause).hasMessage("err msg");
+      verify(mockClient, times(1)).close();
+      testContext.completeNow();
+    })));
   }
 
+  @DisplayName("should create all expected topics when they do not exist")
   @Test
-  public void shouldCreateTopicIfNotExist(TestContext testContext) {
+  void shouldCreateTopics_whenTheyDoNotExist(VertxTestContext testContext) {
+    // given
     when(mockClient.createTopics(anyList())).thenReturn(succeededFuture());
+    givenListAndCloseSucceed();
+
+    // when
+    var future = createKafkaTopicsAsync(mockClient);
+
+    // then
+    future.onComplete(testContext.succeeding(notUsed -> testContext.verify(() -> {
+      @SuppressWarnings("unchecked") final ArgumentCaptor<List<NewTopic>> createTopicsCaptor = forClass(List.class);
+
+      verify(mockClient, times(1)).createTopics(createTopicsCaptor.capture());
+      verify(mockClient, times(1)).close();
+
+      // Only these items are expected, so implicitly checks size of list
+      assertThat(getTopicNames(createTopicsCaptor)).containsExactlyInAnyOrderElementsOf(allExpectedTopics);
+      testContext.completeNow();
+    })));
+  }
+
+  private void givenListAndCloseSucceed() {
     when(mockClient.listTopics()).thenReturn(succeededFuture(Set.of("old")));
     when(mockClient.close()).thenReturn(succeededFuture());
-
-    createKafkaTopicsAsync(mockClient)
-      .onComplete(testContext.asyncAssertSuccess(notUsed -> {
-
-        @SuppressWarnings("unchecked")
-        final ArgumentCaptor<List<NewTopic>> createTopicsCaptor = forClass(List.class);
-
-        verify(mockClient, times(1)).createTopics(createTopicsCaptor.capture());
-        verify(mockClient, times(1)).close();
-
-        // Only these items are expected, so implicitly checks size of list
-        assertThat(getTopicNames(createTopicsCaptor), containsInAnyOrder(allExpectedTopics.toArray()));
-      }));
   }
 
   private List<String> getTopicNames(ArgumentCaptor<List<NewTopic>> createTopicsCaptor) {
@@ -146,20 +180,4 @@ public class KafkaAdminClientServiceTest {
         .createKafkaTopics(srmKafkaTopicService.createTopicObjects(), STUB_TENANT);
     }
   }
-
-  private final String env = KafkaEnvironmentProperties.environment();
-  private final Set<String> allExpectedTopics = Set.of(
-    env + ".Default.foo-tenant.DI_COMPLETED",
-    env + ".Default.foo-tenant.DI_ERROR",
-    env + ".Default.foo-tenant.DI_SRS_MARC_AUTHORITY_RECORD_CREATED",
-    env + ".Default.foo-tenant.DI_SRS_MARC_HOLDING_RECORD_CREATED",
-    env + ".Default.foo-tenant.DI_RAW_RECORDS_CHUNK_PARSED",
-    env + ".Default.foo-tenant.DI_MARC_FOR_UPDATE_RECEIVED",
-    env + ".Default.foo-tenant.DI_MARC_FOR_DELETE_RECEIVED",
-    env + ".Default.foo-tenant.DI_INCOMING_MARC_BIB_FOR_ORDER_PARSED",
-    env + ".Default.foo-tenant.DI_INCOMING_MARC_BIB_RECORD_PARSED",
-    env + ".Default.foo-tenant.DI_INCOMING_EDIFACT_RECORD_PARSED",
-    env + ".Default.foo-tenant.DI_JOB_COMPLETED",
-    env + ".Default.foo-tenant.DI_JOB_CANCELLED"
-  );
 }

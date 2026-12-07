@@ -5,7 +5,7 @@ import lombok.extern.log4j.Log4j2;
 import org.folio.rest.jaxrs.model.RecordsMetadata;
 
 /**
- * Json record parser implementation
+ * Json record parser implementation.
  */
 @Log4j2
 public class JsonRecordParser implements RecordParser {

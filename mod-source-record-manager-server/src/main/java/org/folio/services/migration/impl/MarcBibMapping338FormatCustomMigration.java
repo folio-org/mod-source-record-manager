@@ -7,12 +7,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.io.Resources;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import lombok.extern.log4j.Log4j2;
 import org.folio.services.MappingRuleService;
 import org.springframework.stereotype.Component;
-
-import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 
 @Log4j2
 @Component
@@ -40,7 +39,8 @@ public class MarcBibMapping338FormatCustomMigration extends BaseMappingRulesMigr
       JsonNode currentRule = MAPPER.readTree(ruleArray.encode());
       JsonNode unmodifiedRule = MAPPER.readTree(Resources.toByteArray(Resources.getResource(UNMODIFIED_RULE)));
       if (currentRule.equals(unmodifiedRule)) {
-        JsonArray updatedRule = new JsonArray(Resources.toString(Resources.getResource(UPDATED_RULE), StandardCharsets.UTF_8));
+        JsonArray updatedRule =
+          new JsonArray(Resources.toString(Resources.getResource(UPDATED_RULE), StandardCharsets.UTF_8));
         rules.put(RULE_TAG, updatedRule);
         log.info("Updated 338 rule in marc-bib mapping rules");
       } else {

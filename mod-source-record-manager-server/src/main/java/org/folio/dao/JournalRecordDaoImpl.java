@@ -1,55 +1,5 @@
 package org.folio.dao;
 
-import io.vertx.core.Future;
-import io.vertx.core.Promise;
-import io.vertx.core.Vertx;
-import io.vertx.pgclient.PgException;
-import io.vertx.sqlclient.Row;
-import io.vertx.sqlclient.RowSet;
-import io.vertx.sqlclient.SqlResult;
-import io.vertx.sqlclient.Tuple;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.log4j.Log4j2;
-import org.apache.commons.lang3.StringUtils;
-import org.folio.dao.util.JournalRecordsColumns;
-import org.folio.dao.util.PostgresClientFactory;
-import org.folio.rest.jaxrs.model.EntityProcessingSummary;
-import org.folio.rest.jaxrs.model.JobExecutionSummaryDto;
-import org.folio.rest.jaxrs.model.JournalRecord;
-import org.folio.rest.jaxrs.model.JournalRecord.ActionStatus;
-import org.folio.rest.jaxrs.model.JournalRecord.ActionType;
-import org.folio.rest.jaxrs.model.JournalRecord.EntityType;
-import org.folio.rest.jaxrs.model.ProcessedEntityInfo;
-import org.folio.rest.jaxrs.model.ProcessedHoldingsInfo;
-import org.folio.rest.jaxrs.model.ProcessedItemInfo;
-import org.folio.rest.jaxrs.model.RecordProcessingLogDto;
-import org.folio.rest.jaxrs.model.RecordProcessingLogDtoCollection;
-import org.folio.rest.jaxrs.model.RelatedInvoiceLineInfo;
-import org.folio.rest.jaxrs.model.RelatedPoLineInfo;
-import org.springframework.stereotype.Repository;
-
-import javax.ws.rs.BadRequestException;
-import javax.ws.rs.NotFoundException;
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Date;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
-
 import static java.lang.String.format;
 import static java.util.stream.Collectors.toList;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
@@ -144,35 +94,92 @@ import static org.folio.dao.util.JournalRecordsColumns.TOTAL_UPDATED_SOURCE_RECO
 import static org.folio.rest.jaxrs.model.ActionStatus.UPDATED;
 import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
 
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
+import io.vertx.pgclient.PgException;
+import io.vertx.sqlclient.Row;
+import io.vertx.sqlclient.RowSet;
+import io.vertx.sqlclient.SqlResult;
+import io.vertx.sqlclient.Tuple;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import javax.ws.rs.BadRequestException;
+import javax.ws.rs.NotFoundException;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.log4j.Log4j2;
+import org.apache.commons.lang3.StringUtils;
+import org.folio.dao.util.JournalRecordsColumns;
+import org.folio.dao.util.PostgresClientFactory;
+import org.folio.rest.jaxrs.model.EntityProcessingSummary;
+import org.folio.rest.jaxrs.model.JobExecutionSummaryDto;
+import org.folio.rest.jaxrs.model.JournalRecord;
+import org.folio.rest.jaxrs.model.JournalRecord.ActionStatus;
+import org.folio.rest.jaxrs.model.JournalRecord.ActionType;
+import org.folio.rest.jaxrs.model.JournalRecord.EntityType;
+import org.folio.rest.jaxrs.model.ProcessedEntityInfo;
+import org.folio.rest.jaxrs.model.ProcessedHoldingsInfo;
+import org.folio.rest.jaxrs.model.ProcessedItemInfo;
+import org.folio.rest.jaxrs.model.RecordProcessingLogDto;
+import org.folio.rest.jaxrs.model.RecordProcessingLogDtoCollection;
+import org.folio.rest.jaxrs.model.RelatedInvoiceLineInfo;
+import org.folio.rest.jaxrs.model.RelatedPoLineInfo;
+import org.springframework.stereotype.Repository;
+
 @Log4j2
 @Repository
 @RequiredArgsConstructor
 public class JournalRecordDaoImpl implements JournalRecordDao {
 
-  public static final String SOURCE_RECORD_ENTITY_TYPE = "source_record_entity_type";
-  public static final String ORDER_ENTITY_ID = "order_entity_id";
-  public static final String INCOMING_RECORD_ID = "incoming_record_id";
-  public static final String ITEM_HOLDINGS_ID = "item_holdings_id";
-  private final Set<String> sortableFields = Set.of("source_record_order", "action_type", "error");
-  private final Set<String> jobLogEntrySortableFields = Set.of("source_record_order", "title", "source_record_action_status",
-    "instance_action_status", "holdings_action_status", "item_action_status", "authority_action_status", "order_action_status",
-    "invoice_action_status", "error");
+  private static final String SOURCE_RECORD_ENTITY_TYPE = "source_record_entity_type";
+  private static final String ORDER_ENTITY_ID = "order_entity_id";
+  private static final String INCOMING_RECORD_ID = "incoming_record_id";
+  private static final String ITEM_HOLDINGS_ID = "item_holdings_id";
   private static final String JOURNAL_RECORDS_TABLE = "journal_records";
-  private static final String INSERT_SQL = "INSERT INTO %s.%s " +
-    "(id, job_execution_id, source_id, source_record_order, entity_type, entity_id, entity_hrid, action_type, action_status, error, action_date, title, instance_id, holdings_id, order_id, permanent_location_id, tenant_id) " +
-    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) "+
-    "ON CONFLICT DO NOTHING";
+  private static final String INSERT_SQL = """
+    INSERT INTO %s.%s (id, job_execution_id, source_id, source_record_order, entity_type,
+                      entity_id, entity_hrid, action_type, action_status, error, action_date, title,
+                      instance_id, holdings_id, order_id, permanent_location_id, tenant_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    ON CONFLICT DO NOTHING
+    """;
   private static final String SELECT_BY_JOB_EXECUTION_ID_QUERY = "SELECT * FROM %s.%s WHERE job_execution_id = $1";
   private static final String ORDER_BY_PATTERN = " ORDER BY %s %s";
   private static final String DELETE_BY_JOB_EXECUTION_ID_QUERY = "DELETE FROM %s.%s WHERE job_execution_id = $1";
-  private static final String GET_JOB_LOG_ENTRIES_BY_JOB_EXECUTION_ID_QUERY = "SELECT * FROM get_job_log_entries('%s', '%s', '%s', %s, %s, %b, '%s')";
-  private static final String GET_JOB_LOG_RECORD_PROCESSING_ENTRIES_BY_JOB_EXECUTION_AND_RECORD_ID_QUERY = "SELECT * FROM get_record_processing_log('%s', '%s')";
+  private static final String GET_JOB_LOG_ENTRIES_BY_JOB_EXECUTION_ID_QUERY = """
+    SELECT * FROM get_job_log_entries('%s', '%s', '%s', %s, %s, %b, '%s')
+    """;
+  private static final String GET_JOB_LOG_RECORD_PROCESSING_ENTRIES_BY_JOB_EXECUTION_AND_RECORD_ID_QUERY =
+    "SELECT * FROM get_record_processing_log('%s', '%s')";
   private static final String GET_JOB_SUMMARY_QUERY = "SELECT * FROM get_job_execution_summary('%s')";
-  private static final String UPDATE_ERROR_JOURNAL_RECORD_BY_ORDER_ID_AND_JOB_EXECUTION_ID = "UPDATE %s.%s SET error = $1  WHERE order_id = $2 AND job_execution_id = $3;";
+  private static final String UPDATE_ERROR_JOURNAL_RECORD_BY_ORDER_ID_AND_JOB_EXECUTION_ID =
+    "UPDATE %s.%s SET error = $1  WHERE order_id = $2 AND job_execution_id = $3;";
   private static final int MAX_RETRIES = 5;
   private static final long INITIAL_RETRY_DELAY_MS = 100L;
   private static final String DEADLOCK_ERROR_CODE = "40P01";
-
+  private final Set<String> sortableFields = Set.of("source_record_order", "action_type", "error");
+  private final Set<String> jobLogEntrySortableFields =
+    Set.of("source_record_order", "title", "source_record_action_status",
+      "instance_action_status", "holdings_action_status", "item_action_status", "authority_action_status",
+      "order_action_status",
+      "invoice_action_status", "error");
   private final PostgresClientFactory pgClientFactory;
 
   @Override
@@ -205,6 +212,101 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       log.warn("saveBatch:: Error saving journal records", e);
       return Future.failedFuture(e);
     }
+  }
+
+  @Override
+  public Future<List<JournalRecord>> getByJobExecutionId(String jobExecutionId, String sortBy, String order,
+                                                         String tenantId) {
+    log.trace(
+      "getByJobExecutionId:: Trying to get list of JournalRecord entities by jobExecutionId = {} from the {} table",
+      jobExecutionId, JOURNAL_RECORDS_TABLE);
+    Promise<RowSet<Row>> promise = Promise.promise();
+    try {
+      StringBuilder queryBuilder = new StringBuilder(
+        format(SELECT_BY_JOB_EXECUTION_ID_QUERY, convertToPsqlStandard(tenantId), JOURNAL_RECORDS_TABLE));
+      if (sortBy != null) {
+        queryBuilder.append(prepareSortingClause(sortBy, order));
+      }
+      String query = queryBuilder.toString();
+      Tuple queryParams = Tuple.of(UUID.fromString(jobExecutionId));
+      log.trace("getByJobExecutionId:: JournalRecordDaoImpl::getByJobExecutionId query = {}; tuple = {}", query,
+        queryParams);
+      pgClientFactory.createInstance(tenantId).selectRead(query, queryParams, promise::handle);
+    } catch (Exception e) {
+      log.warn("getByJobExecutionId:: Error getting JournalRecord entities by jobExecutionId = {}", jobExecutionId, e);
+      promise.fail(e);
+    }
+    return promise.future().map(this::mapResultSetToJournalRecordsList);
+  }
+
+  @Override
+  public Future<Boolean> deleteByJobExecutionId(String jobExecutionId, String tenantId) {
+    log.debug("deleteByJobExecutionId:: Trying to delete row from the {} table by jobExecutionId = {}",
+      JOURNAL_RECORDS_TABLE, jobExecutionId);
+    String query = format(DELETE_BY_JOB_EXECUTION_ID_QUERY, convertToPsqlStandard(tenantId), JOURNAL_RECORDS_TABLE);
+    Tuple queryParams = Tuple.of(UUID.fromString(jobExecutionId));
+    log.trace("JournalRecordDaoImpl::deleteByJobExecutionId query = {}; tuple = {}", query, queryParams);
+    return pgClientFactory.createInstance(tenantId).execute(query, queryParams)
+      .map(updateResult -> updateResult.rowCount() >= 1);
+  }
+
+  @Override
+  public Future<RecordProcessingLogDtoCollection> getRecordProcessingLogDtoCollection(String jobExecutionId,
+                                                                                      String sortBy, String order,
+                                                                                      boolean errorsOnly,
+                                                                                      String entityType, int limit,
+                                                                                      int offset, String tenantId) {
+    log.trace("getJobLogEntryDtoCollection:: Trying to get JobLogEntryDtoCollection "
+              + "entity by jobExecutionId = {}", jobExecutionId);
+    if (!jobLogEntrySortableFields.contains(sortBy)) {
+      return Future.failedFuture(
+        new BadRequestException(format("The specified field for sorting job log entries is invalid: '%s'", sortBy)));
+    }
+    Promise<RowSet<Row>> promise = Promise.promise();
+    String query =
+      format(GET_JOB_LOG_ENTRIES_BY_JOB_EXECUTION_ID_QUERY, jobExecutionId, sortBy, order, limit, offset, errorsOnly,
+        entityType);
+    log.trace("JournalRecordDaoImpl::getJobLogEntryDtoCollection query = {};", query);
+    pgClientFactory.createInstance(tenantId).select(query, promise::handle);
+    return promise.future().map(this::mapRowSetToRecordProcessingLogDtoCollection);
+  }
+
+  @Override
+  public Future<RecordProcessingLogDto> getRecordProcessingLogDto(String jobExecutionId, String recordId,
+                                                                  String tenantId) {
+    log.trace("getRecordProcessingLogDto:: Trying to get RecordProcessingLogDto entity "
+              + "by jobExecutionId = {} and recordId = {}", jobExecutionId, recordId);
+    Promise<RowSet<Row>> promise = Promise.promise();
+    String query =
+      format(GET_JOB_LOG_RECORD_PROCESSING_ENTRIES_BY_JOB_EXECUTION_AND_RECORD_ID_QUERY, jobExecutionId, recordId);
+    log.trace("JournalRecordDaoImpl::getRecordProcessingLogDto query = {};", query);
+    pgClientFactory.createInstance(tenantId).select(query, promise::handle);
+    return promise.future().map(this::mapRowSetToRecordProcessingLogDto);
+  }
+
+  @Override
+  public Future<Optional<JobExecutionSummaryDto>> getJobExecutionSummaryDto(String jobExecutionId, String tenantId) {
+    log.trace("getJobExecutionSummaryDto:: Trying to get JobExecutionSummaryDto "
+              + "by jobExecutionId: '{}' from the {} table", jobExecutionId, JOURNAL_RECORDS_TABLE);
+    Promise<RowSet<Row>> promise = Promise.promise();
+    String query = format(GET_JOB_SUMMARY_QUERY, jobExecutionId);
+    log.trace("JournalRecordDaoImpl::getJobExecutionSummaryDto query: {}", query);
+    pgClientFactory.createInstance(tenantId).select(query, promise::handle);
+    return promise.future().map(rows -> rows.rowCount() > 0
+                                        ? Optional.of(mapRowToJobExecutionSummaryDto(rows.iterator().next()))
+                                        : Optional.empty());
+  }
+
+  @Override
+  public Future<Integer> updateErrorJournalRecordsByOrderIdAndJobExecution(String jobExecutionId, String orderId,
+                                                                           String error, String tenantId) {
+    log.info("updateErrorJournalRecordsByOrderIdAndJobExecution:: Trying to update JournalRecord entities "
+             + "by jobExecutionId: '{}' in the {} table", jobExecutionId, JOURNAL_RECORDS_TABLE);
+    String query = format(UPDATE_ERROR_JOURNAL_RECORD_BY_ORDER_ID_AND_JOB_EXECUTION_ID, convertToPsqlStandard(tenantId),
+      JOURNAL_RECORDS_TABLE);
+    log.trace("JournalRecordDaoImpl::updateErrorJournalRecordsByOrderIdAndJobExecution query = {};", query);
+    Tuple queryParams = Tuple.of(error, orderId, UUID.fromString(jobExecutionId));
+    return pgClientFactory.createInstance(tenantId).execute(query, queryParams).map(SqlResult::rowCount);
   }
 
   private List<Tuple> prepareTupleList(Collection<JournalRecord> journalRecords) {
@@ -264,79 +366,6 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       journalRecord.getTenantId());
   }
 
-  @Override
-  public Future<List<JournalRecord>> getByJobExecutionId(String jobExecutionId, String sortBy, String order, String tenantId) {
-    log.trace("getByJobExecutionId:: Trying to get list of JournalRecord entities by jobExecutionId = {} from the {} table", jobExecutionId, JOURNAL_RECORDS_TABLE);
-    Promise<RowSet<Row>> promise = Promise.promise();
-    try {
-      StringBuilder queryBuilder = new StringBuilder(format(SELECT_BY_JOB_EXECUTION_ID_QUERY, convertToPsqlStandard(tenantId), JOURNAL_RECORDS_TABLE));
-      if (sortBy != null) {
-        queryBuilder.append(prepareSortingClause(sortBy, order));
-      }
-      String query = queryBuilder.toString();
-      Tuple queryParams = Tuple.of(UUID.fromString(jobExecutionId));
-      log.trace("getByJobExecutionId:: JournalRecordDaoImpl::getByJobExecutionId query = {}; tuple = {}", query, queryParams);
-      pgClientFactory.createInstance(tenantId).selectRead(query, queryParams, promise::handle);
-    } catch (Exception e) {
-      log.warn("getByJobExecutionId:: Error getting JournalRecord entities by jobExecutionId = {}", jobExecutionId, e);
-      promise.fail(e);
-    }
-    return promise.future().map(this::mapResultSetToJournalRecordsList);
-  }
-
-  @Override
-  public Future<Boolean> deleteByJobExecutionId(String jobExecutionId, String tenantId) {
-    log.debug("deleteByJobExecutionId:: Trying to delete row from the {} table by jobExecutionId = {}", JOURNAL_RECORDS_TABLE, jobExecutionId);
-    String query = format(DELETE_BY_JOB_EXECUTION_ID_QUERY, convertToPsqlStandard(tenantId), JOURNAL_RECORDS_TABLE);
-    Tuple queryParams = Tuple.of(UUID.fromString(jobExecutionId));
-    log.trace("JournalRecordDaoImpl::deleteByJobExecutionId query = {}; tuple = {}", query, queryParams);
-    return pgClientFactory.createInstance(tenantId).execute(query, queryParams)
-      .map(updateResult -> updateResult.rowCount() >= 1);
-  }
-
-  @Override
-  public Future<RecordProcessingLogDtoCollection> getRecordProcessingLogDtoCollection(String jobExecutionId, String sortBy, String order, boolean errorsOnly, String entityType, int limit, int offset, String tenantId) {
-    log.trace("getJobLogEntryDtoCollection:: Trying to get JobLogEntryDtoCollection entity by jobExecutionId = {}", jobExecutionId);
-    if (!jobLogEntrySortableFields.contains(sortBy)) {
-      return Future.failedFuture(new BadRequestException(format("The specified field for sorting job log entries is invalid: '%s'", sortBy)));
-    }
-    Promise<RowSet<Row>> promise = Promise.promise();
-    String query = format(GET_JOB_LOG_ENTRIES_BY_JOB_EXECUTION_ID_QUERY, jobExecutionId, sortBy, order, limit, offset, errorsOnly, entityType);
-    log.trace("JournalRecordDaoImpl::getJobLogEntryDtoCollection query = {};", query);
-    pgClientFactory.createInstance(tenantId).select(query, promise::handle);
-    return promise.future().map(this::mapRowSetToRecordProcessingLogDtoCollection);
-  }
-
-  @Override
-  public Future<RecordProcessingLogDto> getRecordProcessingLogDto(String jobExecutionId, String recordId, String tenantId) {
-    log.trace("getRecordProcessingLogDto:: Trying to get RecordProcessingLogDto entity by jobExecutionId = {} and recordId = {}", jobExecutionId, recordId);
-    Promise<RowSet<Row>> promise = Promise.promise();
-    String query = format(GET_JOB_LOG_RECORD_PROCESSING_ENTRIES_BY_JOB_EXECUTION_AND_RECORD_ID_QUERY, jobExecutionId, recordId);
-    log.trace("JournalRecordDaoImpl::getRecordProcessingLogDto query = {};", query);
-    pgClientFactory.createInstance(tenantId).select(query, promise::handle);
-    return promise.future().map(this::mapRowSetToRecordProcessingLogDto);
-  }
-
-  @Override
-  public Future<Optional<JobExecutionSummaryDto>> getJobExecutionSummaryDto(String jobExecutionId, String tenantId) {
-    log.trace("getJobExecutionSummaryDto:: Trying to get JobExecutionSummaryDto by jobExecutionId: '{}' from the {} table", jobExecutionId, JOURNAL_RECORDS_TABLE);
-    Promise<RowSet<Row>> promise = Promise.promise();
-    String query = format(GET_JOB_SUMMARY_QUERY, jobExecutionId);
-    log.trace("JournalRecordDaoImpl::getJobExecutionSummaryDto query: {}", query);
-    pgClientFactory.createInstance(tenantId).select(query, promise::handle);
-    return promise.future().map(rows -> rows.rowCount() > 0
-      ? Optional.of(mapRowToJobExecutionSummaryDto(rows.iterator().next())) : Optional.empty());
-  }
-
-  @Override
-  public Future<Integer> updateErrorJournalRecordsByOrderIdAndJobExecution(String jobExecutionId, String orderId, String error, String tenantId) {
-    log.info("updateErrorJournalRecordsByOrderIdAndJobExecution:: Trying to update JournalRecord entities by jobExecutionId: '{}' in the {} table", jobExecutionId, JOURNAL_RECORDS_TABLE);
-    String query = format(UPDATE_ERROR_JOURNAL_RECORD_BY_ORDER_ID_AND_JOB_EXECUTION_ID, convertToPsqlStandard(tenantId), JOURNAL_RECORDS_TABLE);
-    log.trace("JournalRecordDaoImpl::updateErrorJournalRecordsByOrderIdAndJobExecution query = {};", query);
-    Tuple queryParams = Tuple.of(error, orderId, UUID.fromString(jobExecutionId));
-    return pgClientFactory.createInstance(tenantId).execute(query, queryParams).map(SqlResult::rowCount);
-  }
-
   private List<JournalRecord> mapResultSetToJournalRecordsList(RowSet<Row> resultSet) {
     List<JournalRecord> journalRecords = new ArrayList<>();
     resultSet.forEach(row -> journalRecords.add(mapRowToJournalRecord(row)));
@@ -386,10 +415,13 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
 
   private RecordProcessingLogDto mapJobLogEntryRow(Row row) {
     RecordProcessingLogDto recordProcessingLogSummary = new RecordProcessingLogDto();
+    fillSourceRecordInfo(recordProcessingLogSummary, row);
+    fillRelatedEntitiesInfo(recordProcessingLogSummary, row);
+    fillHoldingsAndItemInfo(recordProcessingLogSummary, row);
+    return recordProcessingLogSummary;
+  }
 
-    List<ProcessedHoldingsInfo> processedHoldingsInfo = new LinkedList<>();
-    List<ProcessedItemInfo> processedItemInfo = new LinkedList<>();
-
+  private void fillSourceRecordInfo(RecordProcessingLogDto recordProcessingLogSummary, Row row) {
     final var entityType = mapToRecordProcessingEntityType(row.getString(SOURCE_RECORD_ENTITY_TYPE));
     final var holdingsEntityHrid = row.getString(HOLDINGS_ENTITY_HRID);
     final var holdingsActionStatus = mapNameToEntityActionStatus(row.getString(HOLDINGS_ACTION_STATUS));
@@ -399,11 +431,17 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       .withIncomingRecordId(row.getValue(INCOMING_RECORD_ID).toString())
       .withSourceRecordId(row.getValue(SOURCE_ID) != null ? row.getValue(SOURCE_ID).toString() : null)
       .withSourceRecordOrder(isEmpty(row.getString(INVOICE_ACTION_STATUS))
-        ? row.getInteger(SOURCE_RECORD_ORDER).toString()
-        : row.getString(INVOICE_LINE_NUMBER))
-      .withSourceRecordTitle(getJobLogEntryTitle(row.getString(TITLE), entityType, holdingsEntityHrid, holdingsActionStatus))
+                             ? row.getInteger(SOURCE_RECORD_ORDER).toString()
+                             : row.getString(INVOICE_LINE_NUMBER))
+      .withSourceRecordTitle(
+        getJobLogEntryTitle(row.getString(TITLE), entityType, holdingsEntityHrid, holdingsActionStatus))
       .withSourceRecordActionStatus(mapNameToEntityActionStatus(row.getString(SOURCE_RECORD_ACTION_STATUS)))
       .withError(row.getString(SOURCE_ENTITY_ERROR))
+      .withSourceRecordTenantId(row.getString(SOURCE_RECORD_TENANT_ID));
+  }
+
+  private void fillRelatedEntitiesInfo(RecordProcessingLogDto recordProcessingLogSummary, Row row) {
+    recordProcessingLogSummary
       .withRelatedInstanceInfo(constructInstanceProcessingInfo(row))
       .withRelatedAuthorityInfo(constructProcessedEntityWithSingleIdInfoBasedOnEntityType(row,
         AUTHORITY_ACTION_STATUS, AUTHORITY_ENTITY_ID, null, AUTHORITY_ENTITY_ERROR))
@@ -416,12 +454,19 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       .withRelatedInvoiceInfo(constructProcessedEntityInfoBasedOnEntityType(row,
         INVOICE_ACTION_STATUS, INVOICE_ENTITY_ID, INVOICE_ENTITY_HRID, INVOICE_ENTITY_ERROR))
       .withRelatedInvoiceLineInfo(constructInvoiceLineInfo(row))
-      .withSourceRecordTenantId(row.getString(SOURCE_RECORD_TENANT_ID))
       .withInvoiceLineJournalRecordId(Objects.isNull(row.getValue(INVOICE_LINE_JOURNAL_RECORD_ID))
-        ? null : row.getValue(INVOICE_LINE_JOURNAL_RECORD_ID).toString());
+                                      ? null : row.getValue(INVOICE_LINE_JOURNAL_RECORD_ID).toString());
+  }
 
-    ProcessedHoldingsInfo processedHoldings = constructProcessedHoldingsInfoBasedOnEntityType(row, HOLDINGS_ACTION_STATUS, HOLDINGS_ENTITY_ID, JournalRecordsColumns.HOLDINGS_ENTITY_HRID, HOLDINGS_PERMANENT_LOCATION_ID, HOLDINGS_ENTITY_ERROR);
-    ProcessedItemInfo processedItem = constructProcessedItemInfoBasedOnEntityType(row, ITEM_ACTION_STATUS, ITEM_ENTITY_ID, ITEM_ENTITY_HRID, ITEM_HOLDINGS_ID, ITEM_ENTITY_ERROR);
+  private void fillHoldingsAndItemInfo(RecordProcessingLogDto recordProcessingLogSummary, Row row) {
+    List<ProcessedHoldingsInfo> processedHoldingsInfo = new LinkedList<>();
+    List<ProcessedItemInfo> processedItemInfo = new LinkedList<>();
+    ProcessedHoldingsInfo processedHoldings =
+      constructProcessedHoldingsInfoBasedOnEntityType(row, HOLDINGS_ACTION_STATUS, HOLDINGS_ENTITY_ID,
+        JournalRecordsColumns.HOLDINGS_ENTITY_HRID, HOLDINGS_PERMANENT_LOCATION_ID, HOLDINGS_ENTITY_ERROR);
+    ProcessedItemInfo processedItem =
+      constructProcessedItemInfoBasedOnEntityType(row, ITEM_ACTION_STATUS, ITEM_ENTITY_ID, ITEM_ENTITY_HRID,
+        ITEM_HOLDINGS_ID, ITEM_ENTITY_ERROR);
     if (Objects.nonNull(processedHoldings.getActionStatus()) || processedItem.getActionStatus() == UPDATED) {
       processedHoldingsInfo.add(processedHoldings);
     }
@@ -429,23 +474,23 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       processedItemInfo.add(processedItem);
     }
 
-    recordProcessingLogSummary.
-      withRelatedItemInfo(processedItemInfo.stream().distinct().toList())
+    recordProcessingLogSummary
+      .withRelatedItemInfo(processedItemInfo.stream().distinct().toList())
       .withRelatedHoldingsInfo(processedHoldingsInfo.stream().distinct().toList());
-
-    return recordProcessingLogSummary;
   }
 
-  private String getJobLogEntryTitle(String title, RecordProcessingLogDto.SourceRecordType entityType, String entityHrid,
+  private String getJobLogEntryTitle(String title, RecordProcessingLogDto.SourceRecordType entityType,
+                                     String entityHrid,
                                      org.folio.rest.jaxrs.model.ActionStatus holdingsActionStatus) {
     return RecordProcessingLogDto.SourceRecordType.MARC_HOLDINGS.equals(entityType)
-      && isActionStatusUpdatedOrCreated(holdingsActionStatus)
-      ? "Holdings " + entityHrid
-      : title;
+           && isActionStatusUpdatedOrCreated(holdingsActionStatus)
+           ? "Holdings " + entityHrid
+           : title;
   }
 
   private boolean isActionStatusUpdatedOrCreated(org.folio.rest.jaxrs.model.ActionStatus holdingsActionStatus) {
-    return org.folio.rest.jaxrs.model.ActionStatus.CREATED.equals(holdingsActionStatus) || UPDATED.equals(holdingsActionStatus);
+    return org.folio.rest.jaxrs.model.ActionStatus.CREATED.equals(holdingsActionStatus) || UPDATED.equals(
+      holdingsActionStatus);
   }
 
   private RecordProcessingLogDto mapRowSetToRecordProcessingLogDto(RowSet<Row> resultSet) {
@@ -456,49 +501,58 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
     List<ProcessedHoldingsInfo> processedHoldingsInfo = new LinkedList<>();
     List<ProcessedItemInfo> processedItemInfo = new LinkedList<>();
 
-    Row row = resultSet.iterator().next();
-    if (resultSet.size() > 0) {
-      recordProcessingLogSummary
-        .withJobExecutionId(row.getValue(JOB_EXECUTION_ID).toString())
-        .withIncomingRecordId(row.getValue(INCOMING_RECORD_ID).toString())
-        .withSourceRecordId(row.getValue(SOURCE_ID) != null ? row.getValue(SOURCE_ID).toString() : null)
-        .withSourceRecordOrder(row.getInteger(SOURCE_RECORD_ORDER).toString())
-        .withSourceRecordTitle(row.getString(TITLE))
-        .withSourceRecordActionStatus(mapNameToEntityActionStatus(row.getString(SOURCE_RECORD_ACTION_STATUS)))
-        .withError(row.getString(JournalRecordsColumns.SOURCE_ENTITY_ERROR))
-        .withSourceRecordTenantId(row.getString(SOURCE_RECORD_TENANT_ID))
-        .withRelatedInstanceInfo(constructInstanceProcessingInfo(row))
-        .withRelatedAuthorityInfo(constructProcessedEntityWithSingleIdInfoBasedOnEntityType(row,
-          AUTHORITY_ACTION_STATUS, AUTHORITY_ENTITY_ID, null, AUTHORITY_ENTITY_ERROR))
-        .withRelatedPoLineInfo(new RelatedPoLineInfo()
-          .withActionStatus(mapNameToEntityActionStatus(row.getString(PO_LINE_ACTION_STATUS)))
-          .withIdList(constructSingletonListFromColumn(row, PO_LINE_ENTITY_ID))
-          .withHridList(constructSingletonListFromColumn(row, PO_LINE_ENTITY_HRID))
-          .withError(row.getString(PO_LINE_ENTITY_ERROR))
-          .withOrderId(row.getString(ORDER_ENTITY_ID)))
-        .withRelatedInvoiceInfo(constructProcessedEntityInfoBasedOnEntityType(row,
-          INVOICE_ACTION_STATUS, INVOICE_ENTITY_ID, INVOICE_ENTITY_HRID, INVOICE_ENTITY_ERROR))
-        .withRelatedInvoiceLineInfo(constructInvoiceLineInfo(row));
-    }
+    fillSummaryFromFirstRow(recordProcessingLogSummary, resultSet.iterator().next());
 
-    resultSet.forEach(r -> {
-      ProcessedHoldingsInfo processedHoldings = constructProcessedHoldingsInfoBasedOnEntityType(r, HOLDINGS_ACTION_STATUS, HOLDINGS_ENTITY_ID, JournalRecordsColumns.HOLDINGS_ENTITY_HRID, HOLDINGS_PERMANENT_LOCATION_ID, HOLDINGS_ENTITY_ERROR);
-      ProcessedItemInfo processedItem = constructProcessedItemInfoBasedOnEntityType(r, ITEM_ACTION_STATUS, ITEM_ENTITY_ID, ITEM_ENTITY_HRID, HOLDINGS_ENTITY_ID, ITEM_ENTITY_ERROR);
-      if (Objects.nonNull(processedHoldings.getActionStatus()) || processedItem.getActionStatus() == UPDATED) {
-        processedHoldingsInfo.add(processedHoldings);
-      }
-      if (Objects.nonNull(processedItem.getActionStatus())) {
-        processedItemInfo.add(processedItem);
-      }
-    });
-    recordProcessingLogSummary.
-      withRelatedItemInfo(processedItemInfo.stream().distinct().toList())
+    resultSet.forEach(r -> collectHoldingsAndItem(r, processedHoldingsInfo, processedItemInfo));
+    recordProcessingLogSummary
+      .withRelatedItemInfo(processedItemInfo.stream().distinct().toList())
       .withRelatedHoldingsInfo(processedHoldingsInfo.stream().distinct().toList());
 
     return recordProcessingLogSummary;
   }
 
-  private ProcessedEntityInfo constructProcessedEntityInfoBasedOnEntityType(Row row, String actionStatus, String ids, String hrids, String error) {
+  private void fillSummaryFromFirstRow(RecordProcessingLogDto recordProcessingLogSummary, Row row) {
+    recordProcessingLogSummary
+      .withJobExecutionId(row.getValue(JOB_EXECUTION_ID).toString())
+      .withIncomingRecordId(row.getValue(INCOMING_RECORD_ID).toString())
+      .withSourceRecordId(row.getValue(SOURCE_ID) != null ? row.getValue(SOURCE_ID).toString() : null)
+      .withSourceRecordOrder(row.getInteger(SOURCE_RECORD_ORDER).toString())
+      .withSourceRecordTitle(row.getString(TITLE))
+      .withSourceRecordActionStatus(mapNameToEntityActionStatus(row.getString(SOURCE_RECORD_ACTION_STATUS)))
+      .withError(row.getString(JournalRecordsColumns.SOURCE_ENTITY_ERROR))
+      .withSourceRecordTenantId(row.getString(SOURCE_RECORD_TENANT_ID))
+      .withRelatedInstanceInfo(constructInstanceProcessingInfo(row))
+      .withRelatedAuthorityInfo(constructProcessedEntityWithSingleIdInfoBasedOnEntityType(row,
+        AUTHORITY_ACTION_STATUS, AUTHORITY_ENTITY_ID, null, AUTHORITY_ENTITY_ERROR))
+      .withRelatedPoLineInfo(new RelatedPoLineInfo()
+        .withActionStatus(mapNameToEntityActionStatus(row.getString(PO_LINE_ACTION_STATUS)))
+        .withIdList(constructSingletonListFromColumn(row, PO_LINE_ENTITY_ID))
+        .withHridList(constructSingletonListFromColumn(row, PO_LINE_ENTITY_HRID))
+        .withError(row.getString(PO_LINE_ENTITY_ERROR))
+        .withOrderId(row.getString(ORDER_ENTITY_ID)))
+      .withRelatedInvoiceInfo(constructProcessedEntityInfoBasedOnEntityType(row,
+        INVOICE_ACTION_STATUS, INVOICE_ENTITY_ID, INVOICE_ENTITY_HRID, INVOICE_ENTITY_ERROR))
+      .withRelatedInvoiceLineInfo(constructInvoiceLineInfo(row));
+  }
+
+  private void collectHoldingsAndItem(Row row, List<ProcessedHoldingsInfo> processedHoldingsInfo,
+                                      List<ProcessedItemInfo> processedItemInfo) {
+    ProcessedHoldingsInfo processedHoldings =
+      constructProcessedHoldingsInfoBasedOnEntityType(row, HOLDINGS_ACTION_STATUS, HOLDINGS_ENTITY_ID,
+        JournalRecordsColumns.HOLDINGS_ENTITY_HRID, HOLDINGS_PERMANENT_LOCATION_ID, HOLDINGS_ENTITY_ERROR);
+    ProcessedItemInfo processedItem =
+      constructProcessedItemInfoBasedOnEntityType(row, ITEM_ACTION_STATUS, ITEM_ENTITY_ID, ITEM_ENTITY_HRID,
+        HOLDINGS_ENTITY_ID, ITEM_ENTITY_ERROR);
+    if (Objects.nonNull(processedHoldings.getActionStatus()) || processedItem.getActionStatus() == UPDATED) {
+      processedHoldingsInfo.add(processedHoldings);
+    }
+    if (Objects.nonNull(processedItem.getActionStatus())) {
+      processedItemInfo.add(processedItem);
+    }
+  }
+
+  private ProcessedEntityInfo constructProcessedEntityInfoBasedOnEntityType(Row row, String actionStatus, String ids,
+                                                                            String hrids, String error) {
     return new ProcessedEntityInfo()
       .withActionStatus(mapNameToEntityActionStatus(row.getString(actionStatus)))
       .withIdList(constructListFromColumn(row, ids))
@@ -512,7 +566,9 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       .withTenantId(row.getString(INSTANCE_ENTITY_TENANT_ID));
   }
 
-  private ProcessedEntityInfo constructProcessedEntityWithSingleIdInfoBasedOnEntityType(Row row, String actionStatus, String id, String hrid, String error) {
+  private ProcessedEntityInfo constructProcessedEntityWithSingleIdInfoBasedOnEntityType(Row row, String actionStatus,
+                                                                                        String id, String hrid,
+                                                                                        String error) {
     return new ProcessedEntityInfo()
       .withActionStatus(mapNameToEntityActionStatus(row.getString(actionStatus)))
       .withIdList(constructSingletonListFromColumn(row, id))
@@ -520,7 +576,9 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       .withError(row.getString(error));
   }
 
-  private ProcessedHoldingsInfo constructProcessedHoldingsInfoBasedOnEntityType(Row row, String actionStatus, String id, String hrid, String permanentLocationId, String error) {
+  private ProcessedHoldingsInfo constructProcessedHoldingsInfoBasedOnEntityType(Row row, String actionStatus, String id,
+                                                                                String hrid, String permanentLocationId,
+                                                                                String error) {
     return new ProcessedHoldingsInfo()
       .withActionStatus(mapNameToEntityActionStatus(row.getString(actionStatus)))
       .withId(row.getString(id))
@@ -529,7 +587,8 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       .withError(row.getString(error));
   }
 
-  private ProcessedItemInfo constructProcessedItemInfoBasedOnEntityType(Row row, String actionStatus, String id, String hrid, String holdingsId, String error) {
+  private ProcessedItemInfo constructProcessedItemInfoBasedOnEntityType(Row row, String actionStatus, String id,
+                                                                        String hrid, String holdingsId, String error) {
     return new ProcessedItemInfo()
       .withActionStatus(mapNameToEntityActionStatus(row.getString(actionStatus)))
       .withId(row.getString(id))
@@ -547,11 +606,13 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
   }
 
   private List<String> constructListFromColumn(Row row, String columnName) {
-    return columnName == null || row.getValue(columnName) == null ? Collections.emptyList() : Arrays.asList(row.getArrayOfStrings(columnName));
+    return columnName == null || row.getValue(columnName) == null ? Collections.emptyList()
+                                                                  : Arrays.asList(row.getArrayOfStrings(columnName));
   }
 
   private List<String> constructSingletonListFromColumn(Row row, String columnName) {
-    return columnName == null || row.getValue(columnName) == null ? Collections.emptyList() : Collections.singletonList(row.getString(columnName));
+    return columnName == null || row.getValue(columnName) == null ? Collections.emptyList() : Collections.singletonList(
+      row.getString(columnName));
   }
 
   private org.folio.rest.jaxrs.model.ActionStatus mapNameToEntityActionStatus(String name) {
@@ -566,8 +627,9 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
     return new JobExecutionSummaryDto()
       .withJobExecutionId(row.getValue(JOB_EXECUTION_ID).toString())
       .withTotalErrors(row.getInteger(TOTAL_ERRORS))
-      .withSourceRecordSummary(mapToEntityProcessingSummary(row, TOTAL_CREATED_SOURCE_RECORDS, TOTAL_UPDATED_SOURCE_RECORDS,
-        TOTAL_DELETED_SOURCE_RECORDS, TOTAL_DISCARDED_SOURCE_RECORDS, TOTAL_SOURCE_RECORDS_ERRORS))
+      .withSourceRecordSummary(
+        mapToEntityProcessingSummary(row, TOTAL_CREATED_SOURCE_RECORDS, TOTAL_UPDATED_SOURCE_RECORDS,
+          TOTAL_DELETED_SOURCE_RECORDS, TOTAL_DISCARDED_SOURCE_RECORDS, TOTAL_SOURCE_RECORDS_ERRORS))
       .withInstanceSummary(mapToEntityProcessingSummary(row, TOTAL_CREATED_INSTANCES, TOTAL_UPDATED_INSTANCES,
         TOTAL_DELETED_INSTANCES, TOTAL_DISCARDED_INSTANCES, TOTAL_INSTANCES_ERRORS))
       .withHoldingSummary(mapToEntityProcessingSummary(row, TOTAL_CREATED_HOLDINGS, TOTAL_UPDATED_HOLDINGS,
@@ -582,7 +644,8 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
         TOTAL_DELETED_ORDERS, TOTAL_DISCARDED_ORDERS, TOTAL_ORDERS_ERRORS));
   }
 
-  private EntityProcessingSummary mapToEntityProcessingSummary(Row row, String totalCreatedColumn, String totalUpdatedColumn,
+  private EntityProcessingSummary mapToEntityProcessingSummary(Row row, String totalCreatedColumn,
+                                                               String totalUpdatedColumn,
                                                                String totalDeletedColumn, String totalDiscardedColumn,
                                                                String totalErrorsColumn) {
     Integer totalCreated = row.getInteger(totalCreatedColumn);
@@ -603,7 +666,8 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
       .withTotalErrors(totalErrors);
   }
 
-  private static RecordProcessingLogDtoCollection processMultipleHoldingsAndItemsIfNeeded(RecordProcessingLogDtoCollection recordProcessingLogDto) {
+  private static RecordProcessingLogDtoCollection processMultipleHoldingsAndItemsIfNeeded(
+    RecordProcessingLogDtoCollection recordProcessingLogDto) {
     List<RecordProcessingLogDto> entries = recordProcessingLogDto.getEntries();
     if (!ifNeedToMerge(entries)) {
       return recordProcessingLogDto;
@@ -625,20 +689,22 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
             Collectors.flatMapping(List::stream, toList())
           )));
 
-    List<RecordProcessingLogDto> mergedEntries = relatedHoldingsInfoByIncomingRecordId.entrySet()
-      .stream().map(e -> {
-        String incomingRecordId = e.getKey();
-        List<ProcessedItemInfo> relatedItemInfos = relatedItemInfoByIncomingRecordId.get(incomingRecordId);
-
-        RecordProcessingLogDto firstRecordWithCurrentIncomingRecordId = entries.stream()
-          .filter(record -> record.getIncomingRecordId().equals(incomingRecordId))
-          .findFirst().orElseGet(RecordProcessingLogDto::new);
-
-        return firstRecordWithCurrentIncomingRecordId
-          .withRelatedHoldingsInfo(e.getValue().stream().distinct().toList())
-          .withRelatedItemInfo(relatedItemInfos.stream().distinct().toList());
-      }).toList();
+    List<RecordProcessingLogDto> mergedEntries = relatedHoldingsInfoByIncomingRecordId.entrySet().stream()
+      .map(e -> mergeEntry(entries, e.getKey(), e.getValue(), relatedItemInfoByIncomingRecordId.get(e.getKey())))
+      .toList();
     return recordProcessingLogDto.withEntries(mergedEntries);
+  }
+
+  private static RecordProcessingLogDto mergeEntry(List<RecordProcessingLogDto> entries, String incomingRecordId,
+                                                   List<ProcessedHoldingsInfo> relatedHoldingsInfos,
+                                                   List<ProcessedItemInfo> relatedItemInfos) {
+    RecordProcessingLogDto firstRecordWithCurrentIncomingRecordId = entries.stream()
+      .filter(record -> record.getIncomingRecordId().equals(incomingRecordId))
+      .findFirst().orElseGet(RecordProcessingLogDto::new);
+
+    return firstRecordWithCurrentIncomingRecordId
+      .withRelatedHoldingsInfo(relatedHoldingsInfos.stream().distinct().toList())
+      .withRelatedItemInfo(relatedItemInfos.stream().distinct().toList());
   }
 
   private static boolean ifNeedToMerge(List<RecordProcessingLogDto> entries) {
@@ -662,5 +728,4 @@ public class JournalRecordDaoImpl implements JournalRecordDao {
     }
     return false;
   }
-
 }

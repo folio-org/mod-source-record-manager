@@ -1,39 +1,58 @@
 package org.folio.services.util;
 
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.matchesRegex;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.type;
 
 import org.folio.services.exceptions.RecordsPublishingException;
-import org.junit.Test;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
-public class EventHandlingUtilTest {
+class EventHandlingUtilTest {
 
+  @DisplayName("should construct module name with version")
   @Test
-  public void constructModuleName() {
-    assertThat(EventHandlingUtil.constructModuleName(), matchesRegex("mod-source-record-manager-\\d.+"));
+  void shouldConstructModuleNameWithVersion() {
+    // when
+    var moduleName = EventHandlingUtil.constructModuleName();
+
+    // then
+    assertThat(moduleName).matches("mod-source-record-manager-\\d.+");
   }
 
+  @DisplayName("should fail with original cause when payload has no records")
   @Test
-  public void handleKafkaPublishingErrors() {
+  void shouldFailWithOriginalCause_whenPayloadHasNoRecords() {
+    // given
     var runtimeException = new RuntimeException("foo");
+
+    // when
     var future = EventHandlingUtil.handleKafkaPublishingErrors("{}", null, null, runtimeException);
-    assertThat(future.cause(), is(runtimeException));
+
+    // then
+    assertThat(future.cause()).isEqualTo(runtimeException);
   }
 
+  @DisplayName("should fail with failed records when payload contains records")
   @Test
-  public void handleKafkaPublishingErrorsRecords() {
+  void shouldFailWithFailedRecords_whenPayloadContainsRecords() {
+    // given
     var payload = """
-                  { "records": [
-                      { "id": "4c64addc-1066-40ca-b287-1593ae41e33f" }
-                    ]
-                  }
-                  """;
+      { "records": [
+          { "id": "4c64addc-1066-40ca-b287-1593ae41e33f" }
+        ]
+      }
+      """;
     var runtimeException = new RuntimeException("bar");
-    var future = EventHandlingUtil.handleKafkaPublishingErrors(payload, null, null, runtimeException);
-    RecordsPublishingException e = (RecordsPublishingException) future.cause();
-    assertThat(e.getMessage(), is("bar"));
-    assertThat(e.getFailedRecords().getFirst().getId(), is("4c64addc-1066-40ca-b287-1593ae41e33f"));
-  }
 
+    // when
+    var future = EventHandlingUtil.handleKafkaPublishingErrors(payload, null, null, runtimeException);
+
+    // then
+    assertThat(future.cause())
+      .asInstanceOf(type(RecordsPublishingException.class))
+      .satisfies(e -> {
+        assertThat(e.getMessage()).isEqualTo("bar");
+        assertThat(e.getFailedRecords().getFirst().getId()).isEqualTo("4c64addc-1066-40ca-b287-1593ae41e33f");
+      });
+  }
 }

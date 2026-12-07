@@ -3,13 +3,11 @@ package org.folio.services.util;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.SPACE;
 
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
-import io.vertx.core.json.JsonArray;
-import io.vertx.core.json.JsonObject;
-
 import org.folio.rest.jaxrs.model.ParsedRecord;
 
 public final class ParsedRecordUtil {
@@ -78,8 +76,8 @@ public final class ParsedRecordUtil {
     }
 
     JsonObject parsedContent = content instanceof String contentAsString
-      ? new JsonObject(contentAsString)
-      : JsonObject.mapFrom(content);
+                               ? new JsonObject(contentAsString)
+                               : JsonObject.mapFrom(content);
     return parsedContent.getJsonArray("fields");
   }
 }

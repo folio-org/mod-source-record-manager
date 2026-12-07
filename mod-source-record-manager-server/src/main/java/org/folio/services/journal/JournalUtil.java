@@ -1,34 +1,8 @@
 package org.folio.services.journal;
 
-import com.google.common.collect.Lists;
-import io.vertx.core.Vertx;
-import io.vertx.core.eventbus.DeliveryOptions;
-import io.vertx.core.eventbus.MessageConsumer;
-import io.vertx.core.eventbus.MessageProducer;
-import io.vertx.core.json.Json;
-import io.vertx.core.json.JsonArray;
-import io.vertx.core.json.JsonObject;
-import lombok.extern.log4j.Log4j2;
-import org.apache.commons.lang3.StringUtils;
-import org.folio.DataImportEventPayload;
-import org.folio.rest.jaxrs.model.DataImportEventTypes;
-import org.folio.rest.jaxrs.model.IncomingRecord;
-import org.folio.rest.jaxrs.model.JournalRecord;
-import org.folio.rest.jaxrs.model.Record;
-
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Date;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
-
-import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
 import static org.folio.rest.jaxrs.model.JournalRecord.ActionType.CREATE;
 import static org.folio.rest.jaxrs.model.JournalRecord.ActionType.DELETE;
@@ -44,30 +18,49 @@ import static org.folio.rest.jaxrs.model.JournalRecord.EntityType.MARC_BIBLIOGRA
 import static org.folio.rest.jaxrs.model.JournalRecord.EntityType.MARC_HOLDINGS;
 import static org.folio.rest.jaxrs.model.JournalRecord.EntityType.PO_LINE;
 
+import com.google.common.collect.Lists;
+import io.vertx.core.Vertx;
+import io.vertx.core.eventbus.DeliveryOptions;
+import io.vertx.core.eventbus.MessageConsumer;
+import io.vertx.core.eventbus.MessageProducer;
+import io.vertx.core.json.Json;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.extern.log4j.Log4j2;
+import org.apache.commons.lang3.StringUtils;
+import org.folio.DataImportEventPayload;
+import org.folio.dataimport.util.DataImportContextKeys;
+import org.folio.rest.jaxrs.model.DataImportEventTypes;
+import org.folio.rest.jaxrs.model.IncomingRecord;
+import org.folio.rest.jaxrs.model.JournalRecord;
+import org.folio.rest.jaxrs.model.Record;
+
 /**
  * Journal util class for building specific 'JournalRecord'-objects, based on parameters.
  */
 @Log4j2
-public class JournalUtil {
+public final class JournalUtil {
 
-  public static final String ERROR_KEY = "ERROR";
-  private static final String ENTITY_OR_RECORD_MAPPING_EXCEPTION_MSG = "Can`t map 'RECORD' or/and '%s'";
-  public static final String MULTIPLE_ERRORS_KEY = "ERRORS";
-  public static final String ID_KEY = "id";
-  public static final String HOLDING_ID_KEY = "holdingId";
-  public static final String HOLDINGS_RECORD_ID_KEY = "holdingsRecordId";
-  public static final String INSTANCE_ID_KEY = "instanceId";
-  public static final String HRID_KEY = "hrid";
-  public static final String MATCHED_ID_KEY = "matchedId";
-  public static final String AUTHORITY_RECORD_ID_KEY = "AUTHORITY_RECORD_ID";
   public static final String DELETED_MARC_AUTHORITY_KEY = "DELETED_MARC_AUTHORITY";
-  private static final String NOT_MATCHED_NUMBER = "NOT_MATCHED_NUMBER";
-  public static final String PERMANENT_LOCATION_ID_KEY = "permanentLocationId";
-  private static final String CENTRAL_TENANT_ID_KEY = "CENTRAL_TENANT_ID";
-  public static final String MARC_BIB_RECORD_CREATED = "MARC_BIB_RECORD_CREATED";
-  public static final String INCOMING_RECORD_ID = "INCOMING_RECORD_ID";
-  public static final String BATCH_JOURNAL_ADDRESS = "batch-journal-queue";
-
+  private static final String MULTIPLE_ERRORS_KEY = "ERRORS";
+  private static final String ID_KEY = "id";
+  private static final String HOLDING_ID_KEY = "holdingId";
+  private static final String HOLDINGS_RECORD_ID_KEY = "holdingsRecordId";
+  private static final String INSTANCE_ID_KEY = "instanceId";
+  private static final String HRID_KEY = "hrid";
+  private static final String MATCHED_ID_KEY = "matchedId";
+  private static final String PERMANENT_LOCATION_ID_KEY = "permanentLocationId";
+  private static final String BATCH_JOURNAL_ADDRESS = "batch-journal-queue";
+  private static final String ENTITY_OR_RECORD_MAPPING_EXCEPTION_MSG = "Can`t map 'RECORD' or/and '%s'";
   private static final EnumMap<JournalRecord.EntityType, JournalRecord.EntityType> ENTITY_TO_RELATED_ENTITY;
 
   static {
@@ -82,13 +75,6 @@ public class JournalUtil {
 
   }
 
-  private static String extractRecord(Map<String, String> context) {
-    return Optional.ofNullable(context.get(MARC_BIBLIOGRAPHIC.value()))
-      .or(() -> Optional.ofNullable(context.get(MARC_AUTHORITY.value())))
-      .or(() -> Optional.ofNullable(context.get(MARC_HOLDINGS.value())))
-      .orElse(EMPTY);
-  }
-
   public static List<JournalRecord> buildJournalRecordsByRecords(List<Record> records) {
     return records.stream().map(sourceRecord -> {
       var journalRecord = new JournalRecord()
@@ -98,7 +84,8 @@ public class JournalUtil {
         .withSourceRecordOrder(sourceRecord.getOrder())
         .withActionType(JournalRecord.ActionType.PARSE)
         .withActionDate(new Date())
-        .withActionStatus(sourceRecord.getErrorRecord() == null ? JournalRecord.ActionStatus.COMPLETED : JournalRecord.ActionStatus.ERROR);
+        .withActionStatus(sourceRecord.getErrorRecord() == null ? JournalRecord.ActionStatus.COMPLETED
+                                                                : JournalRecord.ActionStatus.ERROR);
       if (sourceRecord.getErrorRecord() != null) {
         journalRecord.setError(sourceRecord.getErrorRecord().getDescription());
       }
@@ -130,69 +117,114 @@ public class JournalUtil {
     throws JournalRecordMapperException {
     try {
       //skip processing of MARC_BIB_RECORD_MODIFIED_READY_FOR_POST_PROCESSING event
-      if (DataImportEventTypes.DI_SRS_MARC_BIB_RECORD_MODIFIED_READY_FOR_POST_PROCESSING.value().equals(eventPayload.getEventType())) {
+      if (DataImportEventTypes.DI_SRS_MARC_BIB_RECORD_MODIFIED_READY_FOR_POST_PROCESSING.value()
+        .equals(eventPayload.getEventType())) {
         return List.of();
       }
 
-      var context = eventPayload.getContext();
-      var sourceRecord = getRecordFromContext(context, eventPayload);
-      var incomingRecordId = getIncomingRecordId(context, sourceRecord);
-      var entityJsonString = context.get(entityType.value());
-
-      var baseRecord = buildCommonJournalRecord(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId)
-        .withEntityType(entityType);
-
-      if (isAuthorityDeletion(entityType, actionType)) {
-        return buildAuthorityDeleteJournalRecords(baseRecord, actionStatus, actionType,
-          sourceRecord, eventPayload, context, incomingRecordId);
-      }
-
-      if (isRelatedEntityRecordNeeded(entityType, actionType)) {
-        var relatedRecord = buildCommonJournalRecord(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId)
-          .withEntityType(ENTITY_TO_RELATED_ENTITY.get(entityType));
-        return Lists.newArrayList(baseRecord, relatedRecord);
-      }
-
-      // Handle MATCH/NON_MATCH for HOLDINGS or ITEM types
-      if (shouldConstructBlankRecords(actionType, entityType)) {
-        return constructBlankRecords(context, sourceRecord, actionStatus, baseRecord, entityType, incomingRecordId, actionType);
-      }
-
-      var ctx = new ProcessEntityContext(context, sourceRecord, eventPayload, incomingRecordId, baseRecord, entityJsonString);
-      // Handle MARC_BIBLIOGRAPHIC
-      if (entityType == MARC_BIBLIOGRAPHIC) {
-        return buildMarcBibJournalRecords(ctx, actionType, actionStatus);
-      }
-
-      if (!isEmpty(entityJsonString)) {
-        return processEntity(ctx, entityType, actionType, actionStatus);
-      } else if (isDiErrorEvent(eventPayload, context)) {
-        // Fallback: for DI_ERROR event when MARC_BIBLIOGRAPHIC exists in the context
-        var marcBibRecord = buildJournalRecordWithMarcBibType(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId);
-        return Lists.newArrayList(baseRecord, marcBibRecord);
-      }
-
-      return Lists.newArrayList(baseRecord);
+      return buildRecordsByActionAndEntity(eventPayload, actionType, entityType, actionStatus);
     } catch (Exception e) {
       log.warn("buildJournalRecordsByEvent:: Error while build JournalRecords, entityType: {}", entityType.value(), e);
-      throw new JournalRecordMapperException(String.format(ENTITY_OR_RECORD_MAPPING_EXCEPTION_MSG, entityType.value()), e);
+      throw new JournalRecordMapperException(
+        String.format(ENTITY_OR_RECORD_MAPPING_EXCEPTION_MSG, entityType.value()), e);
     }
+  }
+
+  public static MessageProducer<Collection<BatchableJournalRecord>> getJournalMessageProducer(Vertx eventBusVertx) {
+    return eventBusVertx.eventBus().sender(BATCH_JOURNAL_ADDRESS,
+      new DeliveryOptions()
+        .setLocalOnly(true)
+        .setCodecName(BatchableJournalRecordCodec.class.getSimpleName()));
+  }
+
+  public static MessageConsumer<Collection<BatchableJournalRecord>> getJournalMessageConsumer(Vertx eventBusVertx) {
+    return eventBusVertx.eventBus().localConsumer(BATCH_JOURNAL_ADDRESS);
+  }
+
+  /**
+   * Register needed message codecs for journal processing.
+   */
+  public static Vertx registerCodecs(Vertx vertx) {
+    vertx.eventBus().registerCodec(new BatchableJournalRecordCodec());
+    return vertx;
+  }
+
+  private static List<JournalRecord> buildRecordsByActionAndEntity(DataImportEventPayload eventPayload,
+                                                                   JournalRecord.ActionType actionType,
+                                                                   JournalRecord.EntityType entityType,
+                                                                   JournalRecord.ActionStatus actionStatus) {
+    var context = eventPayload.getContext();
+    var sourceRecord = getRecordFromContext(context, eventPayload);
+    var incomingRecordId = getIncomingRecordId(context, sourceRecord);
+
+    var baseRecord =
+      buildCommonJournalRecord(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId)
+        .withEntityType(entityType);
+
+    if (isAuthorityDeletion(entityType, actionType)) {
+      return buildAuthorityDeleteJournalRecords(baseRecord, actionStatus, actionType,
+        sourceRecord, eventPayload, context, incomingRecordId);
+    }
+
+    if (isRelatedEntityRecordNeeded(entityType, actionType)) {
+      var relatedRecord =
+        buildCommonJournalRecord(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId)
+          .withEntityType(ENTITY_TO_RELATED_ENTITY.get(entityType));
+      return Lists.newArrayList(baseRecord, relatedRecord);
+    }
+
+    // Handle MATCH/NON_MATCH for HOLDINGS or ITEM types
+    if (shouldConstructBlankRecords(actionType, entityType)) {
+      return constructBlankRecords(context, sourceRecord, actionStatus, baseRecord, entityType, incomingRecordId,
+        actionType);
+    }
+
+    var ctx = new ProcessEntityContext(context, sourceRecord, eventPayload, incomingRecordId, baseRecord,
+      context.get(entityType.value()));
+    return buildEntityJournalRecords(ctx, entityType, actionType, actionStatus);
+  }
+
+  private static List<JournalRecord> buildEntityJournalRecords(ProcessEntityContext ctx,
+                                                               JournalRecord.EntityType entityType,
+                                                               JournalRecord.ActionType actionType,
+                                                               JournalRecord.ActionStatus actionStatus) {
+    // Handle MARC_BIBLIOGRAPHIC
+    if (entityType == MARC_BIBLIOGRAPHIC) {
+      return buildMarcBibJournalRecords(ctx, actionType, actionStatus);
+    }
+
+    if (!isEmpty(ctx.entityJsonString())) {
+      return processEntity(ctx, entityType, actionType, actionStatus);
+    } else if (isDiErrorEvent(ctx.eventPayload(), ctx.context())) {
+      // Fallback: for DI_ERROR event when MARC_BIBLIOGRAPHIC exists in the context
+      var marcBibRecord =
+        buildJournalRecordWithMarcBibType(actionStatus, actionType, ctx.sourceRecord(), ctx.eventPayload(),
+          ctx.context(), ctx.incomingRecordId());
+      return Lists.newArrayList(ctx.baseRecord(), marcBibRecord);
+    }
+
+    return Lists.newArrayList(ctx.baseRecord());
+  }
+
+  private static String extractRecord(Map<String, String> context) {
+    return Optional.ofNullable(context.get(MARC_BIBLIOGRAPHIC.value()))
+      .or(() -> Optional.ofNullable(context.get(MARC_AUTHORITY.value())))
+      .or(() -> Optional.ofNullable(context.get(MARC_HOLDINGS.value())))
+      .orElse(EMPTY);
   }
 
   /**
    * Builds a list of {@link JournalRecord} objects for processing MARC BIB records.
    * Depending on the action status, it creates records for the base entity and optionally the related INSTANCE entity.
    *
-   * @param ctx         the {@link ProcessEntityContext} containing details such as JSON strings, source record, and context data.
-   * @param actionType  the action type (e.g., CREATE, UPDATE) as {@link JournalRecord.ActionType}.
+   * @param ctx          the {@link ProcessEntityContext} containing details.
+   * @param actionType   the action type (e.g., CREATE, UPDATE) as {@link JournalRecord.ActionType}.
    * @param actionStatus the action status (e.g., COMPLETED, FAILED) as {@link JournalRecord.ActionStatus}.
-   *
    * @return a {@link List} of {@link JournalRecord}:
-   *         <ul>
-   *           <li>If {@code actionStatus} is {@code COMPLETED}, includes both base and INSTANCE records.</li>
-   *           <li>Otherwise, includes only the base record.</li>
-   *         </ul>
-   *
+   *   <ul>
+   *     <li>If {@code actionStatus} is {@code COMPLETED}, includes both base and INSTANCE records.</li>
+   *     <li>Otherwise, includes only the base record.</li>
+   *   </ul>
    * @see ProcessEntityContext
    * @see JournalRecord
    */
@@ -209,16 +241,13 @@ public class JournalUtil {
     //Create INSTANCE record, if MARC_BIB is completed
     if (actionStatus == JournalRecord.ActionStatus.COMPLETED) {
       String instanceJsonString = ctx.context.get(INSTANCE.value());
-      JournalRecord instanceRecord;
+      var instanceRecord = buildCommonJournalRecord(actionStatus, actionType, sourceRecord, ctx.eventPayload,
+        ctx.context, ctx.incomingRecordId)
+        .withEntityType(INSTANCE);
       if (!isEmpty(instanceJsonString)) {
         var instanceJson = new JsonObject(instanceJsonString);
-        instanceRecord = buildCommonJournalRecord(actionStatus, actionType, sourceRecord, ctx.eventPayload, ctx.context, ctx.incomingRecordId)
-          .withEntityType(INSTANCE);
         instanceRecord.setEntityId(instanceJson.getString(ID_KEY));
         instanceRecord.setEntityHrId(instanceJson.getString(HRID_KEY));
-      } else {
-        instanceRecord = buildCommonJournalRecord(actionStatus, actionType, sourceRecord, ctx.eventPayload, ctx.context, ctx.incomingRecordId)
-          .withEntityType(INSTANCE);
       }
       return Lists.newArrayList(baseRecord, instanceRecord);
     } else {
@@ -229,18 +258,16 @@ public class JournalUtil {
   /**
    * Processes an entity and builds a list of {@link JournalRecord} objects based on the entity type and context.
    *
-   * @param ctx         the {@link ProcessEntityContext} providing data like JSON strings and source records.
-   * @param entityType  the type of the entity being processed (e.g., MARC, INSTANCE, HOLDINGS, ITEM).
-   * @param actionType  the action type (e.g., CREATE, UPDATE).
+   * @param ctx          the {@link ProcessEntityContext} providing data like JSON strings and source records.
+   * @param entityType   the type of the entity being processed (e.g., MARC, INSTANCE, HOLDINGS, ITEM).
+   * @param actionType   the action type (e.g., CREATE, UPDATE).
    * @param actionStatus the status of the action (e.g., COMPLETED, FAILED).
-   *
    * @return a {@link List} of {@link JournalRecord} objects. The processing depends on the entity type:
-   *         <ul>
-   *           <li>MARC entities result in a single base record.</li>
-   *           <li>Instances, HOLDINGS, or ITEM entities may generate multiple records.</li>
-   *           <li>Error processing occurs if errors are present in the context.</li>
-   *         </ul>
-   *
+   *   <ul>
+   *     <li>MARC entities result in a single base record.</li>
+   *     <li>Instances, HOLDINGS, or ITEM entities may generate multiple records.</li>
+   *     <li>Error processing occurs if errors are present in the context.</li>
+   *   </ul>
    * @see ProcessEntityContext
    * @see JournalRecord
    */
@@ -257,31 +284,39 @@ public class JournalUtil {
       return processInstanceOrPoLineOrAuthority(ctx, entityType, actionType, actionStatus);
     }
     if (shouldProcessHoldingsItems(ctx, entityType)) {
-      var result = new ArrayList<JournalRecord>();
-      if (entityType == HOLDINGS) {
-        result.addAll(processHoldings(actionType, entityType, actionStatus, ctx.context(), ctx.sourceRecord(), ctx.incomingRecordId()));
-      }
-      if (entityType == ITEM) {
-        result.addAll(processItems(actionType, entityType, actionStatus, ctx.context(), ctx.sourceRecord(), ctx.incomingRecordId()));
-      }
-      if (ctx.context().get(MULTIPLE_ERRORS_KEY) != null) {
-        result.addAll(processErrors(actionType, entityType, ctx.context(), ctx.sourceRecord(), ctx.incomingRecordId()));
-      }
-      return result;
+      return processHoldingsAndItems(ctx, entityType, actionType, actionStatus);
     }
     return Lists.newArrayList(ctx.baseRecord());
+  }
+
+  private static List<JournalRecord> processHoldingsAndItems(ProcessEntityContext ctx,
+                                                             JournalRecord.EntityType entityType,
+                                                             JournalRecord.ActionType actionType,
+                                                             JournalRecord.ActionStatus actionStatus) {
+    var result = new ArrayList<JournalRecord>();
+    if (entityType == HOLDINGS) {
+      result.addAll(processHoldings(actionType, entityType, actionStatus, ctx.context(), ctx.sourceRecord(),
+        ctx.incomingRecordId()));
+    }
+    if (entityType == ITEM) {
+      result.addAll(processItems(actionType, entityType, actionStatus, ctx.context(), ctx.sourceRecord(),
+        ctx.incomingRecordId()));
+    }
+    if (ctx.context().get(MULTIPLE_ERRORS_KEY) != null) {
+      result.addAll(processErrors(actionType, entityType, ctx.context(), ctx.sourceRecord(), ctx.incomingRecordId()));
+    }
+    return result;
   }
 
   /**
    * Processes INSTANCE, PO_LINE, or AUTHORITY entities and builds a list of {@link JournalRecord} objects.
    *
-   * @param ctx         the {@link ProcessEntityContext} containing the entity context and data.
-   * @param entityType  the type of the entity (e.g., INSTANCE, PO_LINE, AUTHORITY).
-   * @param actionType  the action type (e.g., CREATE, UPDATE).
+   * @param ctx          the {@link ProcessEntityContext} containing the entity context and data.
+   * @param entityType   the type of the entity (e.g., INSTANCE, PO_LINE, AUTHORITY).
+   * @param actionType   the action type (e.g., CREATE, UPDATE).
    * @param actionStatus the status of the action (e.g., COMPLETED, FAILED).
-   *
    * @return a {@link List} of {@link JournalRecord} objects, including the base record and optional MARC BIB records
-   *         if the entity is an INSTANCE and the action is CREATE or UPDATE.
+   *   if the entity is an INSTANCE and the action is CREATE or UPDATE.
    */
   private static List<JournalRecord> processInstanceOrPoLineOrAuthority(ProcessEntityContext ctx,
                                                                         JournalRecord.EntityType entityType,
@@ -315,7 +350,8 @@ public class JournalUtil {
   }
 
   private static String getIncomingRecordId(Map<String, String> context, Record sourceRecord) {
-    return context.get(INCOMING_RECORD_ID) != null ? context.get(INCOMING_RECORD_ID) : sourceRecord.getId();
+    return context.get(DataImportContextKeys.INCOMING_RECORD_ID) != null ? context.get(
+      DataImportContextKeys.INCOMING_RECORD_ID) : sourceRecord.getId();
   }
 
   private static boolean isAuthorityDeletion(JournalRecord.EntityType entityType, JournalRecord.ActionType actionType) {
@@ -324,12 +360,13 @@ public class JournalUtil {
 
   /**
    * Builds the journal records for an authority removed by a delete job.
+   *
    * <p>
    * A deletion is reported by a single event, but it affects two entities the job log
    * shows in separate columns, so both are journalled here. The SRS record id comes from
    * the deleted record that mod-source-record-storage leaves under
    * {@link #DELETED_MARC_AUTHORITY_KEY}, and the authority id from
-   * {@link #AUTHORITY_RECORD_ID_KEY}.
+   * {"AUTHORITY_RECORD_ID_KEY"}.
    *
    * @return a MARC_AUTHORITY record and an AUTHORITY record, both carrying the DELETE action
    */
@@ -345,21 +382,24 @@ public class JournalUtil {
       baseRecord.setEntityId(new JsonObject(deletedRecordJson).getString(MATCHED_ID_KEY));
     }
 
-    var authorityRecord = buildCommonJournalRecord(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId)
-      .withEntityType(AUTHORITY)
-      .withEntityId(context.get(AUTHORITY_RECORD_ID_KEY));
+    var authorityRecord =
+      buildCommonJournalRecord(actionStatus, actionType, sourceRecord, eventPayload, context, incomingRecordId)
+        .withEntityType(AUTHORITY)
+        .withEntityId(context.get(DataImportContextKeys.AUTHORITY_RECORD_ID));
 
     return Lists.newArrayList(baseRecord, authorityRecord);
   }
 
-  private static boolean isRelatedEntityRecordNeeded(JournalRecord.EntityType entityType, JournalRecord.ActionType actionType) {
-    return ENTITY_TO_RELATED_ENTITY.containsKey(entityType) &&
-      (actionType == MATCH || actionType == NON_MATCH);
+  private static boolean isRelatedEntityRecordNeeded(JournalRecord.EntityType entityType,
+                                                     JournalRecord.ActionType actionType) {
+    return ENTITY_TO_RELATED_ENTITY.containsKey(entityType)
+           && (actionType == MATCH || actionType == NON_MATCH);
   }
 
-  private static boolean shouldConstructBlankRecords(JournalRecord.ActionType actionType, JournalRecord.EntityType entityType) {
-    return (actionType == MATCH || actionType == NON_MATCH) &&
-      (entityType == HOLDINGS || entityType == ITEM);
+  private static boolean shouldConstructBlankRecords(JournalRecord.ActionType actionType,
+                                                     JournalRecord.EntityType entityType) {
+    return (actionType == MATCH || actionType == NON_MATCH)
+           && (entityType == HOLDINGS || entityType == ITEM);
   }
 
   private static List<JournalRecord> constructBlankRecords(Map<String, String> context,
@@ -370,80 +410,70 @@ public class JournalUtil {
                                                            String incomingRecordId,
                                                            JournalRecord.ActionType actionType) {
     var records = new ArrayList<JournalRecord>();
-    var notMatchedNumberField = context.get(NOT_MATCHED_NUMBER);
+    var notMatchedNumberField = context.get(DataImportContextKeys.NOT_MATCHED_NUMBER);
     var isNotMatchedNumberPresent = isNotBlank(notMatchedNumberField);
     if (isNotMatchedNumberPresent || actionType == NON_MATCH) {
       var notMatchedNumber = isNotMatchedNumberPresent ? Integer.parseInt(notMatchedNumberField) : 1;
       for (int i = 0; i < notMatchedNumber; i++) {
-        records.add(constructBlankJournalRecord(sourceRecord, entityType, actionStatus, baseRecord.getError(), incomingRecordId)
-          .withEntityType(entityType));
+        records.add(
+          constructBlankJournalRecord(sourceRecord, entityType, actionStatus, baseRecord.getError(), incomingRecordId)
+            .withEntityType(entityType));
       }
     }
     return records;
   }
 
   private static boolean isDiErrorEvent(DataImportEventPayload eventPayload, Map<String, String> context) {
-    return eventPayload.getEventType().equals(DI_ERROR.value()) &&
-      context.containsKey(MARC_BIBLIOGRAPHIC.value());
+    return eventPayload.getEventType().equals(DI_ERROR.value())
+           && context.containsKey(MARC_BIBLIOGRAPHIC.value());
   }
 
   private static boolean isMarcEntity(JournalRecord.EntityType entityType) {
-    return entityType == MARC_BIBLIOGRAPHIC ||
-      entityType == MARC_AUTHORITY ||
-      entityType == MARC_HOLDINGS;
+    return entityType == MARC_BIBLIOGRAPHIC
+           || entityType == MARC_AUTHORITY
+           || entityType == MARC_HOLDINGS;
   }
 
   private static boolean isInstanceOrPoLineOrAuthority(JournalRecord.EntityType entityType) {
-    return entityType == INSTANCE ||
-      entityType == PO_LINE ||
-      entityType == AUTHORITY;
+    return entityType == INSTANCE
+           || entityType == PO_LINE
+           || entityType == AUTHORITY;
   }
 
   private static boolean shouldProcessHoldingsItems(ProcessEntityContext ctx, JournalRecord.EntityType entityType) {
     return (entityType == HOLDINGS || entityType == ITEM || ctx.context().get(MULTIPLE_ERRORS_KEY) != null)
-      && DI_ERROR != DataImportEventTypes.fromValue(ctx.eventPayload().getEventType());
+           && DI_ERROR != DataImportEventTypes.fromValue(ctx.eventPayload().getEventType());
   }
 
-  public static MessageProducer<Collection<BatchableJournalRecord>> getJournalMessageProducer(Vertx eventBusVertx) {
-    return eventBusVertx.eventBus().sender(BATCH_JOURNAL_ADDRESS,
-      new DeliveryOptions()
-        .setLocalOnly(true)
-        .setCodecName(BatchableJournalRecordCodec.class.getSimpleName()));
-  }
-
-  public static MessageConsumer<Collection<BatchableJournalRecord>> getJournalMessageConsumer(Vertx eventBusVertx) {
-    return eventBusVertx.eventBus().localConsumer(BATCH_JOURNAL_ADDRESS);
-  }
-
-  /**
-   * Register needed message codecs for journal processing
-   */
-  public static Vertx registerCodecs(Vertx vertx) {
-    vertx.eventBus().registerCodec(new BatchableJournalRecordCodec());
-    return vertx;
-  }
-
-  private static JournalRecord buildJournalRecordWithMarcBibType(JournalRecord.ActionStatus actionStatus, JournalRecord.ActionType actionType, Record currentRecord,
-                                                                 DataImportEventPayload eventPayload, Map<String, String> eventPayloadContext, String incomingRecordId) {
+  private static JournalRecord buildJournalRecordWithMarcBibType(JournalRecord.ActionStatus actionStatus,
+                                                                 JournalRecord.ActionType actionType,
+                                                                 Record currentRecord,
+                                                                 DataImportEventPayload eventPayload,
+                                                                 Map<String, String> eventPayloadContext,
+                                                                 String incomingRecordId) {
     var marcBibEntityAsString = eventPayloadContext.get(MARC_BIBLIOGRAPHIC.value());
     var marcBibEntityId = new JsonObject(marcBibEntityAsString).getString(MATCHED_ID_KEY);
 
     var actionTypeForMarcBib = actionType;
-    if (eventPayloadContext.containsKey(MARC_BIB_RECORD_CREATED)) {
-      var actionTypeFromContext = eventPayloadContext.get(MARC_BIB_RECORD_CREATED);
+    if (eventPayloadContext.containsKey(DataImportContextKeys.MARC_BIB_RECORD_CREATED)) {
+      var actionTypeFromContext = eventPayloadContext.get(DataImportContextKeys.MARC_BIB_RECORD_CREATED);
       actionTypeForMarcBib = actionTypeFromContext.equals(Boolean.TRUE.toString())
-        ? JournalRecord.ActionType.CREATE
-        : UPDATE;
+                             ? JournalRecord.ActionType.CREATE
+                             : UPDATE;
     }
 
-    return buildCommonJournalRecord(actionStatus, actionTypeForMarcBib, currentRecord, eventPayload, eventPayloadContext, incomingRecordId)
+    return buildCommonJournalRecord(actionStatus, actionTypeForMarcBib, currentRecord, eventPayload,
+      eventPayloadContext, incomingRecordId)
       .withEntityId(marcBibEntityId)
       .withEntityType(MARC_BIBLIOGRAPHIC);
   }
 
-  private static JournalRecord buildCommonJournalRecord(JournalRecord.ActionStatus actionStatus, JournalRecord.ActionType actionType, Record currentRecord,
-                                                        DataImportEventPayload eventPayload, Map<String, String> eventPayloadContext, String incomingRecordId) {
-    var tenantId = eventPayload.getContext().get(CENTRAL_TENANT_ID_KEY);
+  private static JournalRecord buildCommonJournalRecord(JournalRecord.ActionStatus actionStatus,
+                                                        JournalRecord.ActionType actionType, Record currentRecord,
+                                                        DataImportEventPayload eventPayload,
+                                                        Map<String, String> eventPayloadContext,
+                                                        String incomingRecordId) {
+    var tenantId = eventPayload.getContext().get(DataImportContextKeys.CENTRAL_TENANT_ID);
     var currentJournalRecord = new JournalRecord()
       .withJobExecutionId(currentRecord.getSnapshotId())
       .withSourceId(incomingRecordId)
@@ -456,13 +486,15 @@ public class JournalUtil {
       .withTenantId(tenantId);
 
     if (DI_ERROR == DataImportEventTypes.fromValue(eventPayload.getEventType())) {
-      currentJournalRecord.setError(eventPayloadContext.get(ERROR_KEY));
+      currentJournalRecord.setError(eventPayloadContext.get(DataImportContextKeys.ERROR));
     }
     return currentJournalRecord;
   }
 
-  private static List<JournalRecord> processHoldings(JournalRecord.ActionType actionType, JournalRecord.EntityType entityType,
-                                                     JournalRecord.ActionStatus actionStatus, Map<String, String> eventPayloadContext, Record sourceRecord,
+  private static List<JournalRecord> processHoldings(JournalRecord.ActionType actionType,
+                                                     JournalRecord.EntityType entityType,
+                                                     JournalRecord.ActionStatus actionStatus,
+                                                     Map<String, String> eventPayloadContext, Record sourceRecord,
                                                      String incomingRecordId) {
     var multipleHoldings = getJsonArrayOfHoldings(eventPayloadContext.get(entityType.value()));
     var journalRecords = new ArrayList<JournalRecord>();
@@ -494,8 +526,10 @@ public class JournalUtil {
     }
   }
 
-  private static List<JournalRecord> processItems(JournalRecord.ActionType actionType, JournalRecord.EntityType entityType,
-                                                  JournalRecord.ActionStatus actionStatus, Map<String, String> eventPayloadContext, Record sourceRecord,
+  private static List<JournalRecord> processItems(JournalRecord.ActionType actionType,
+                                                  JournalRecord.EntityType entityType,
+                                                  JournalRecord.ActionStatus actionStatus,
+                                                  Map<String, String> eventPayloadContext, Record sourceRecord,
                                                   String incomingRecordId) {
     var multipleItems = new JsonArray(eventPayloadContext.get(entityType.value()));
     var journalRecords = new ArrayList<JournalRecord>();
@@ -513,27 +547,34 @@ public class JournalUtil {
         .withEntityId(itemAsJson.getString(ID_KEY))
         .withEntityHrId(itemAsJson.getString(HRID_KEY));
 
-      if (eventPayloadContext.containsKey(INSTANCE.value())) {
-        var instanceJson = new JsonObject(eventPayloadContext.get(INSTANCE.value()));
-        journalRecord.setInstanceId(instanceJson.getString(ID_KEY));
-      } else if (eventPayloadContext.containsKey(HOLDINGS.value())) {
-        var holdingsIdInstanceId = initalizeHoldingsIdInstanceIdMap(eventPayloadContext);
-        journalRecord.setInstanceId(holdingsIdInstanceId.get(getHoldingsId(itemAsJson)));
-      }
+      setItemInstanceId(journalRecord, itemAsJson, eventPayloadContext);
       journalRecord.setHoldingsId(getHoldingsId(itemAsJson));
       journalRecords.add(journalRecord);
     }
     return journalRecords;
   }
 
-  private static String getHoldingsId(JsonObject jsonObject) {
-    return jsonObject.getString(HOLDINGS_RECORD_ID_KEY) != null
-      ? jsonObject.getString(HOLDINGS_RECORD_ID_KEY)
-      : jsonObject.getString(HOLDING_ID_KEY);
+  private static void setItemInstanceId(JournalRecord journalRecord, JsonObject itemAsJson,
+                                        Map<String, String> eventPayloadContext) {
+    if (eventPayloadContext.containsKey(INSTANCE.value())) {
+      var instanceJson = new JsonObject(eventPayloadContext.get(INSTANCE.value()));
+      journalRecord.setInstanceId(instanceJson.getString(ID_KEY));
+    } else if (eventPayloadContext.containsKey(HOLDINGS.value())) {
+      var holdingsIdInstanceId = initalizeHoldingsIdInstanceIdMap(eventPayloadContext);
+      journalRecord.setInstanceId(holdingsIdInstanceId.get(getHoldingsId(itemAsJson)));
+    }
   }
 
-  private static List<JournalRecord> processErrors(JournalRecord.ActionType actionType, JournalRecord.EntityType entityType,
-                                                   Map<String, String> eventPayloadContext, Record sourceRecord, String incomingRecordId) {
+  private static String getHoldingsId(JsonObject jsonObject) {
+    return jsonObject.getString(HOLDINGS_RECORD_ID_KEY) != null
+           ? jsonObject.getString(HOLDINGS_RECORD_ID_KEY)
+           : jsonObject.getString(HOLDING_ID_KEY);
+  }
+
+  private static List<JournalRecord> processErrors(JournalRecord.ActionType actionType,
+                                                   JournalRecord.EntityType entityType,
+                                                   Map<String, String> eventPayloadContext, Record sourceRecord,
+                                                   String incomingRecordId) {
     var errors = new JsonArray(eventPayloadContext.get(MULTIPLE_ERRORS_KEY));
     var journalErrorRecords = new ArrayList<JournalRecord>();
 
@@ -568,7 +609,8 @@ public class JournalUtil {
   }
 
   private static JournalRecord constructBlankJournalRecord(Record sourceRecord, JournalRecord.EntityType entityType,
-                                                           JournalRecord.ActionStatus actionStatus, String error, String incomingRecordId) {
+                                                           JournalRecord.ActionStatus actionStatus, String error,
+                                                           String incomingRecordId) {
     return new JournalRecord()
       .withJobExecutionId(sourceRecord.getSnapshotId())
       .withSourceId(incomingRecordId)
@@ -583,11 +625,11 @@ public class JournalUtil {
   /**
    * Represents the context for processing an entity during data import.
    *
-   * @param context         a map of context-related key-value pairs.
-   * @param sourceRecord    the original source {@link Record} being processed.
-   * @param eventPayload    the {@link DataImportEventPayload} containing event-related data.
+   * @param context          a map of context-related key-value pairs.
+   * @param sourceRecord     the original source {@link Record} being processed.
+   * @param eventPayload     the {@link DataImportEventPayload} containing event-related data.
    * @param incomingRecordId the ID of the incoming record being processed.
-   * @param baseRecord      the base {@link JournalRecord} for the entity.
+   * @param baseRecord       the base {@link JournalRecord} for the entity.
    * @param entityJsonString the JSON string representation of the entity.
    */
   private record ProcessEntityContext(

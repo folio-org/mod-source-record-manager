@@ -1,35 +1,34 @@
 package org.folio.verticle.consumers.errorhandlers.errorpayloadbuilders;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
+import static org.folio.verticle.VerticleTestSupport.okapiParams;
+import static org.folio.verticle.VerticleTestSupport.recordFromContext;
+import static org.folio.verticle.VerticleTestSupport.recordWithParsedContentFromFile;
+import static org.junit.jupiter.api.Named.named;
+
 import io.vertx.core.Future;
-import io.vertx.core.json.Json;
-import io.vertx.ext.unit.Async;
-import io.vertx.ext.unit.TestContext;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
+import io.vertx.junit5.VertxExtension;
+import io.vertx.junit5.VertxTestContext;
+import java.io.IOException;
+import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.folio.DataImportEventPayload;
-import org.folio.TestUtil;
-import org.folio.dataimport.util.ConnectionParams;
-import org.folio.okapi.common.XOkapiHeaders;
+import org.folio.dataimport.util.DataImportContextKeys;
 import org.folio.rest.jaxrs.model.EntityType;
 import org.folio.rest.jaxrs.model.ParsedRecord;
 import org.folio.rest.jaxrs.model.Record;
 import org.folio.verticle.consumers.errorhandlers.payloadbuilders.MarcAuthorityDiErrorPayloadBuilder;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.IOException;
-import java.util.HashMap;
-import java.util.UUID;
-
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
-import static org.folio.verticle.consumers.errorhandlers.RawMarcChunksErrorHandler.ERROR_KEY;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-
-@RunWith(VertxUnitRunner.class)
-public class MarcAuthorityPayloadBuilderTest {
+@ExtendWith(VertxExtension.class)
+class MarcAuthorityPayloadBuilderTest {
 
   private static final String TENANT_ID = "diku";
   private static final String TOKEN = "token";
@@ -38,79 +37,44 @@ public class MarcAuthorityPayloadBuilderTest {
     "src/test/resources/org/folio/services/afterprocessing/parsedRecord.json";
   private static final String LARGE_PAYLOAD_ERROR_MESSAGE = "Record size is greater that MAX_REQUEST_SIZE";
 
-  private MarcAuthorityDiErrorPayloadBuilder payloadBuilder = new MarcAuthorityDiErrorPayloadBuilder();
+  private final MarcAuthorityDiErrorPayloadBuilder payloadBuilder = new MarcAuthorityDiErrorPayloadBuilder();
 
-  @Test
-  public void checkEligible() {
-    boolean eligible = payloadBuilder.isEligible(Record.RecordType.MARC_AUTHORITY);
-    assertTrue(eligible);
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({"MARC_AUTHORITY, true", "EDIFACT, false"})
+  @DisplayName("should be eligible only for MARC authority records")
+  void shouldCheckEligibility_whenRecordTypeIsGiven(Record.RecordType recordType, boolean expected) {
+    // when
+    boolean eligible = payloadBuilder.isEligible(recordType);
+
+    // then
+    assertThat(eligible).isEqualTo(expected);
   }
 
-  @Test
-  public void checkNotEligible() {
-    boolean eligible = payloadBuilder.isEligible(Record.RecordType.EDIFACT);
-    assertFalse(eligible);
-  }
-
-  @Test
-  public void shouldBuildPayload(TestContext context) throws IOException {
-    Async async = context.async();
-    Record record = getRecordFromFile();
-
-    Future<DataImportEventPayload> payloadFuture =
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("records")
+  @DisplayName("should build error payload without parsed record")
+  void shouldBuildPayloadWithoutParsedRecord_whenRecordIsTooLarge(Record record, VertxTestContext context) {
+    // when
+    Future<DataImportEventPayload> future =
       payloadBuilder.buildEventPayload(new RecordTooLargeException(LARGE_PAYLOAD_ERROR_MESSAGE),
-        getOkapiParams(), JOB_EXECUTION_ID, record);
+        okapiParams(TENANT_ID, TOKEN), JOB_EXECUTION_ID, record);
 
-    payloadFuture.onComplete(ar -> {
-      DataImportEventPayload result = ar.result();
-      assertEquals(DI_ERROR.value(), result.getEventType());
-      assertTrue(result.getContext().containsKey(ERROR_KEY));
-
-      Record resRecordWithTitle = getRecordFromContext(result);
-      assertNull(resRecordWithTitle.getParsedRecord());
-      async.complete();
-    });
+    // then
+    future.onComplete(context.succeeding(result -> context.verify(() -> {
+      assertThat(result.getEventType()).isEqualTo(DI_ERROR.value());
+      assertThat(result.getContext()).containsKey(DataImportContextKeys.ERROR);
+      assertThat(recordFromContext(result, EntityType.MARC_AUTHORITY).getParsedRecord()).isNull();
+      context.completeNow();
+    })));
   }
 
-  @Test
-  public void shouldBuildPayloadWhenTitleNotExistsInParsedRecord(TestContext context) throws IOException {
-    Async async = context.async();
-    Record record = new Record().withRecordType(Record.RecordType.MARC_AUTHORITY).withParsedRecord(
-      new ParsedRecord().withId(UUID.randomUUID().toString())
-        .withContent("{\"leader\":\"01240cas a2200397   4500\",\"fields\":[]}"));
-
-    Future<DataImportEventPayload> payloadFuture =
-      payloadBuilder.buildEventPayload(new RecordTooLargeException(LARGE_PAYLOAD_ERROR_MESSAGE),
-        getOkapiParams(), JOB_EXECUTION_ID, record);
-
-    payloadFuture.onComplete(ar -> {
-      DataImportEventPayload result = ar.result();
-      assertEquals(DI_ERROR.value(), result.getEventType());
-      assertTrue(result.getContext().containsKey(ERROR_KEY));
-
-      Record resRecordWithNoTitle = getRecordFromContext(result);
-      assertNull(resRecordWithNoTitle.getParsedRecord());
-      async.complete();
-    });
-  }
-
-  private ConnectionParams getOkapiParams() {
-    HashMap<String, String> headers = new HashMap<>();
-    headers.put(XOkapiHeaders.URL, "http://localhost");
-    headers.put(XOkapiHeaders.TENANT, TENANT_ID);
-    headers.put(XOkapiHeaders.TOKEN, TOKEN);
-    return new ConnectionParams(headers);
-  }
-
-  private Record getRecordFromFile() throws IOException {
-    String parsedRecordContent = TestUtil.readFileFromPath(PARSED_RECORD_PATH);
-    return new Record()
-      .withRecordType(Record.RecordType.MARC_AUTHORITY)
-      .withParsedRecord(new ParsedRecord().withContent(parsedRecordContent));
-  }
-
-  private Record getRecordFromContext(DataImportEventPayload eventPayload) {
-    String recordStr = eventPayload.getContext().get(EntityType.MARC_AUTHORITY.value());
-    return Json.decodeValue(recordStr, Record.class);
+  private static Stream<Named<Record>> records() throws IOException {
+    return Stream.of(
+      named("parsed record from file",
+        recordWithParsedContentFromFile(Record.RecordType.MARC_AUTHORITY, PARSED_RECORD_PATH)),
+      named("parsed record without title", new Record()
+        .withRecordType(Record.RecordType.MARC_AUTHORITY)
+        .withParsedRecord(new ParsedRecord().withId(UUID.randomUUID().toString())
+          .withContent("{\"leader\":\"01240cas a2200397   4500\",\"fields\":[]}"))));
   }
 }

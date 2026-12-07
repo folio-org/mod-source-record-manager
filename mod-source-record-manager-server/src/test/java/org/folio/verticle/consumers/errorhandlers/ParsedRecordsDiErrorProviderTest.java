@@ -1,12 +1,18 @@
 package org.folio.verticle.consumers.errorhandlers;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.folio.verticle.VerticleTestSupport.okapiParams;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
 import com.google.common.collect.Lists;
 import io.vertx.core.Future;
-import io.vertx.ext.unit.Async;
-import io.vertx.ext.unit.TestContext;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
-import org.folio.dataimport.util.ConnectionParams;
-import org.folio.okapi.common.XOkapiHeaders;
+import io.vertx.junit5.VertxExtension;
+import io.vertx.junit5.VertxTestContext;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.folio.rest.jaxrs.model.InitialRecord;
 import org.folio.rest.jaxrs.model.JobExecution;
 import org.folio.rest.jaxrs.model.ParsedRecord;
@@ -15,26 +21,16 @@ import org.folio.rest.jaxrs.model.Record;
 import org.folio.rest.jaxrs.model.RecordsMetadata;
 import org.folio.services.ChangeEngineServiceImpl;
 import org.folio.services.JobExecutionService;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
-
-import static junit.framework.TestCase.assertEquals;
-import static junit.framework.TestCase.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.when;
-
-@RunWith(VertxUnitRunner.class)
-public class ParsedRecordsDiErrorProviderTest {
+@ExtendWith(VertxExtension.class)
+class ParsedRecordsDiErrorProviderTest {
   private static final String JOB_EXECUTION_ID = UUID.randomUUID().toString();
   private static final String TENANT_ID = "diku";
   private static final String TOKEN = "token";
@@ -47,15 +43,15 @@ public class ParsedRecordsDiErrorProviderTest {
   @InjectMocks
   private ParsedRecordsDiErrorProvider diErrorProvider;
 
-  @Before
-  public void setUp() {
+  @BeforeEach
+  void setUp() {
     MockitoAnnotations.openMocks(this);
   }
 
   @Test
-  public void shouldParseInitialRecords(TestContext context) {
-    Async async = context.async();
-
+  @DisplayName("should parse initial records when job execution exists")
+  void shouldParseInitialRecords_whenJobExecutionExists(VertxTestContext context) {
+    // given
     JobExecution jobExecution = new JobExecution().withId(JOB_EXECUTION_ID);
     when(jobExecutionService.getJobExecutionById(JOB_EXECUTION_ID, TENANT_ID))
       .thenReturn(Future.succeededFuture(Optional.of(jobExecution)));
@@ -64,35 +60,34 @@ public class ParsedRecordsDiErrorProviderTest {
       .withRecordsMetadata(new RecordsMetadata().withContentType(RecordsMetadata.ContentType.MARC_JSON));
     when(changeEngineService.getParsedRecordsFromInitialRecords(eq(rawRecordsDto.getInitialRecords()),
       eq(rawRecordsDto.getRecordsMetadata().getContentType()), eq(jobExecution), eq(false), anyString()))
-        .thenReturn(Lists.newArrayList(new Record().withParsedRecord(new ParsedRecord())));
-    Future<List<Record>> parserRecordsFuture = diErrorProvider.getParsedRecordsFromInitialRecords(getOkapiParams(), JOB_EXECUTION_ID, rawRecordsDto);
-    parserRecordsFuture.onComplete(ar -> {
-      List<Record> parsedRecords = ar.result();
-      assertEquals(1, parsedRecords.size());
-      async.complete();
-    });
+      .thenReturn(Lists.newArrayList(new Record().withParsedRecord(new ParsedRecord())));
+
+    // when
+    Future<List<Record>> future = diErrorProvider.getParsedRecordsFromInitialRecords(
+      okapiParams(TENANT_ID, TOKEN), JOB_EXECUTION_ID, rawRecordsDto);
+
+    // then
+    future.onComplete(context.succeeding(parsedRecords -> context.verify(() -> {
+      assertThat(parsedRecords).hasSize(1);
+      context.completeNow();
+    })));
   }
 
   @Test
-  public void shouldReturnEmptyListWhenJobExecutionNotFound(TestContext context) {
-    Async async = context.async();
-
+  @DisplayName("should return empty list when job execution is not found")
+  void shouldReturnEmptyList_whenJobExecutionIsNotFound(VertxTestContext context) {
+    // given
     when(jobExecutionService.getJobExecutionById(JOB_EXECUTION_ID, TENANT_ID))
       .thenReturn(Future.succeededFuture(Optional.empty()));
-    Future<List<Record>> parserRecordsFuture = diErrorProvider.getParsedRecordsFromInitialRecords(getOkapiParams(), JOB_EXECUTION_ID, new RawRecordsDto());
-    parserRecordsFuture.onComplete(ar -> {
-      List<Record> parsedRecords = ar.result();
-      assertTrue(parsedRecords.isEmpty());
-      async.complete();
-    });
-  }
 
-  private ConnectionParams getOkapiParams() {
-    HashMap<String, String> headers = new HashMap<>();
-    headers.put(XOkapiHeaders.URL, "http://localhost");
-    headers.put(XOkapiHeaders.TENANT, TENANT_ID);
-    headers.put(XOkapiHeaders.TOKEN, TOKEN);
-    return new ConnectionParams(headers);
-  }
+    // when
+    Future<List<Record>> future = diErrorProvider.getParsedRecordsFromInitialRecords(
+      okapiParams(TENANT_ID, TOKEN), JOB_EXECUTION_ID, new RawRecordsDto());
 
+    // then
+    future.onComplete(context.succeeding(parsedRecords -> context.verify(() -> {
+      assertThat(parsedRecords).isEmpty();
+      context.completeNow();
+    })));
+  }
 }

@@ -1,23 +1,22 @@
 package org.folio.dao;
 
+import static java.lang.String.format;
+import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
+
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Tuple;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.folio.dao.util.PostgresClientFactory;
 import org.folio.rest.jaxrs.model.IncomingRecord;
 import org.springframework.stereotype.Repository;
-
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
-
-import static java.lang.String.format;
-import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
 
 @Log4j2
 @Repository
@@ -26,7 +25,8 @@ public class IncomingRecordDaoImpl implements IncomingRecordDao {
 
   public static final String INCOMING_RECORDS_TABLE = "incoming_records";
   private static final String GET_BY_ID_SQL = "SELECT * FROM %s.%s WHERE id = $1";
-  private static final String INSERT_SQL = "INSERT INTO %s.%s (id, job_execution_id, incoming_record) VALUES ($1, $2, $3)";
+  private static final String INSERT_SQL =
+    "INSERT INTO %s.%s (id, job_execution_id, incoming_record) VALUES ($1, $2, $3)";
 
   private final PostgresClientFactory pgClientFactory;
 
@@ -42,7 +42,8 @@ public class IncomingRecordDaoImpl implements IncomingRecordDao {
       promise.fail(e);
     }
     return promise.future().map(rowSet -> rowSet.rowCount() == 0 ? Optional.empty()
-      : Optional.of(mapRowToIncomingRecord(rowSet.iterator().next())));
+                                                                 : Optional.of(
+                                                                   mapRowToIncomingRecord(rowSet.iterator().next())));
   }
 
   @Override

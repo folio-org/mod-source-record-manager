@@ -1,23 +1,10 @@
 package org.folio.dao.util;
 
-public class SortField {
+import org.jspecify.annotations.NonNull;
 
-  private String field;
-  private String order;
+public record SortField(String field, String order) {
 
-  public SortField(String field, String order) {
-    this.field = field;
-    this.order = order;
-  }
-
-  public String getField() {
-    return field;
-  }
-
-  public String getOrder() {
-    return order;
-  }
-
+  @NonNull
   @Override
   public String toString() {
     return String.format("%s %s", field, order);

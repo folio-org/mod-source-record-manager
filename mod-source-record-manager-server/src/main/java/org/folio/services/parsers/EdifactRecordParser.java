@@ -1,11 +1,17 @@
 package org.folio.services.parsers;
 
+import static io.xlate.edi.stream.EDIInputFactory.EDI_VALIDATE_CONTROL_CODE_VALUES;
+
+import io.vertx.core.json.Json;
+import io.vertx.core.json.JsonObject;
+import io.xlate.edi.stream.EDIInputFactory;
+import io.xlate.edi.stream.EDIStreamException;
+import io.xlate.edi.stream.EDIStreamReader;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
 import lombok.extern.log4j.Log4j2;
 import org.folio.rest.jaxrs.model.Component;
 import org.folio.rest.jaxrs.model.DataElement;
@@ -13,15 +19,8 @@ import org.folio.rest.jaxrs.model.EdifactParsedContent;
 import org.folio.rest.jaxrs.model.RecordsMetadata;
 import org.folio.rest.jaxrs.model.Segment;
 
-import io.vertx.core.json.Json;
-import io.vertx.core.json.JsonObject;
-import io.xlate.edi.stream.EDIInputFactory;
-import io.xlate.edi.stream.EDIStreamReader;
-
-import static io.xlate.edi.stream.EDIInputFactory.EDI_VALIDATE_CONTROL_CODE_VALUES;
-
 /**
- * Raw record parser implementation for EDIFACT format. Use staedi library
+ * Raw record parser implementation for EDIFACT format. Use staedi library.
  */
 @Log4j2
 public final class EdifactRecordParser implements RecordParser {
@@ -33,60 +32,13 @@ public final class EdifactRecordParser implements RecordParser {
     ParsedResult result = new ParsedResult();
 
     List<Segment> segments = new ArrayList<>();
-
     List<JsonObject> errorList = new ArrayList<>();
-    boolean buildingComposite = false;
 
     try (
       InputStream stream = new ByteArrayInputStream(rawRecord.getBytes());
-      EDIStreamReader reader = ediInputFactory.createEDIStreamReader(stream);
+      EDIStreamReader reader = ediInputFactory.createEDIStreamReader(stream)
     ) {
-      while (reader.hasNext()) {
-        switch (reader.next()) {
-          case START_INTERCHANGE:
-            break;
-          case START_SEGMENT:
-            Segment segment = new Segment()
-              .withTag(reader.getText())
-              .withDataElements(new ArrayList<DataElement>());
-            segments.add(segment);
-            break;
-          case END_SEGMENT:
-            break;
-          case START_COMPOSITE:
-            buildingComposite = true;
-            segments.get(segments.size() - 1)
-              .getDataElements()
-              .add(new DataElement());
-            break;
-          case END_COMPOSITE:
-            buildingComposite = false;
-            break;
-          case ELEMENT_DATA:
-            Segment lastSegment = segments.get(segments.size() - 1);
-            if(!buildingComposite) {
-              lastSegment
-                .getDataElements()
-                .add(new DataElement());
-            }
-            List<DataElement> dataElements = lastSegment.getDataElements();
-            dataElements.get(dataElements.size() - 1)
-              .getComponents()
-              .add(new Component()
-                .withData(reader.getText()));
-            break;
-          case ELEMENT_DATA_ERROR:
-            errorList.add(processParsingEventError(reader));
-            break;
-          case SEGMENT_ERROR:
-          case ELEMENT_OCCURRENCE_ERROR:
-            errorList.add(processParsingEventError(reader));
-            break;
-          default:
-            // ELEMENT_DATA_BINARY, START_GROUP, END_GROUP, START_LOOP, END_LOOP, START_TRANSACTION, END_TRANSACTION, END_INTERCHANGE
-            break;
-          }
-      }
+      readSegments(reader, segments, errorList);
     } catch (Exception e) {
       log.warn("parseRecord:: Error during parse EDIFACT record from raw record", e);
       prepareResultWithError(result, Collections.singletonList(new JsonObject()
@@ -100,20 +52,62 @@ public final class EdifactRecordParser implements RecordParser {
 
     String encodedResult = Json.encode(new EdifactParsedContent()
       .withSegments(segments));
-    JsonObject parsedResult = new JsonObject(encodedResult);
-    result.setParsedRecord(parsedResult);
+    result.setParsedRecord(new JsonObject(encodedResult));
     return result;
   }
 
+  @Override
+  public RecordsMetadata.ContentType getParserFormat() {
+    return RecordsMetadata.ContentType.EDIFACT_RAW;
+  }
+
+  private void readSegments(EDIStreamReader reader, List<Segment> segments, List<JsonObject> errorList)
+    throws EDIStreamException {
+    boolean buildingComposite = false;
+    while (reader.hasNext()) {
+      switch (reader.next()) {
+        case START_SEGMENT -> segments.add(new Segment()
+          .withTag(reader.getText())
+          .withDataElements(new ArrayList<>()));
+        case START_COMPOSITE -> {
+          buildingComposite = true;
+          segments.getLast().getDataElements().add(new DataElement());
+        }
+        case END_COMPOSITE -> buildingComposite = false;
+        case ELEMENT_DATA -> addElementData(reader, segments.getLast(), buildingComposite);
+        case ELEMENT_DATA_ERROR, SEGMENT_ERROR, ELEMENT_OCCURRENCE_ERROR ->
+          errorList.add(processParsingEventError(reader));
+        default -> {
+          // START_INTERCHANGE, END_SEGMENT, ELEMENT_DATA_BINARY, START_GROUP, END_GROUP, START_LOOP,
+          // END_LOOP, START_TRANSACTION, END_TRANSACTION, END_INTERCHANGE
+        }
+      }
+    }
+  }
+
+  private void addElementData(EDIStreamReader reader, Segment segment, boolean buildingComposite) {
+    if (!buildingComposite) {
+      segment
+        .getDataElements()
+        .add(new DataElement());
+    }
+    List<DataElement> dataElements = segment.getDataElements();
+    dataElements.get(dataElements.size() - 1)
+      .getComponents()
+      .add(new Component()
+        .withData(reader.getText()));
+  }
+
   private JsonObject processParsingEventError(EDIStreamReader reader) {
-    log.warn("processParsingEventError:: Error during parse EDIFACT {} {}, from the {} event.", reader.getText(), reader.getErrorType(), reader.getEventType());
+    log.warn("processParsingEventError:: Error during parse EDIFACT {} {}, from the {} event.", reader.getText(),
+      reader.getErrorType(), reader.getEventType());
     return buildErrorObject(reader.getText(), reader.getErrorType().name());
   }
 
   /**
-   * Build json representation of EDIFACT error
+   * Build json representation of EDIFACT error.
    *
-   * @param tag - event tag
+   * @param tag     - event tag
    * @param message - error message
    * @return - JsonObject with error descriptions
    */
@@ -122,10 +116,5 @@ public final class EdifactRecordParser implements RecordParser {
     errorJson.put("tag", tag);
     errorJson.put("message", message);
     return errorJson;
-  }
-
-  @Override
-  public RecordsMetadata.ContentType getParserFormat() {
-    return RecordsMetadata.ContentType.EDIFACT_RAW;
   }
 }

@@ -4,12 +4,12 @@ import io.vertx.core.Future;
 import org.folio.dataimport.util.ConnectionParams;
 
 /**
- * Event handling service
+ * Event handling service.
  */
 public interface EventHandlingService {
 
   /**
-   * Handles specified event content
+   * Handles specified event content.
    *
    * @param eventContent event content to handle
    * @param params       okapi connection parameters

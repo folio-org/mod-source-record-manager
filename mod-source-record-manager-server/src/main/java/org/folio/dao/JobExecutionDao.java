@@ -1,6 +1,8 @@
 package org.folio.dao;
 
 import io.vertx.core.Future;
+import java.util.List;
+import java.util.Optional;
 import org.folio.dao.util.JobExecutionMutator;
 import org.folio.dao.util.SortField;
 import org.folio.rest.jaxrs.model.DeleteJobExecutionsResp;
@@ -13,11 +15,8 @@ import org.folio.rest.jaxrs.model.JobProfileInfoCollection;
 import org.folio.rest.jaxrs.model.Progress;
 import org.folio.rest.persist.Conn;
 
-import java.util.List;
-import java.util.Optional;
-
 /**
- * DAO interface for the JobExecution entity
+ * DAO interface for the JobExecution entity.
  *
  * @see JobExecution
  */
@@ -34,10 +33,12 @@ public interface JobExecutionDao {
    * @param tenantId   tenant id
    * @return future with {@link org.folio.rest.jaxrs.model.JobExecutionDtoCollection}
    */
-  Future<JobExecutionDtoCollection> getJobExecutionsWithoutParentMultiple(JobExecutionFilter filter, List<SortField> sortFields, int offset, int limit, String tenantId);
+  Future<JobExecutionDtoCollection> getJobExecutionsWithoutParentMultiple(JobExecutionFilter filter,
+                                                                          List<SortField> sortFields, int offset,
+                                                                          int limit, String tenantId);
 
   /**
-   * Saves {@link JobExecution} to database
+   * Saves {@link JobExecution} to database.
    *
    * @param jobExecution {@link JobExecution} to save
    * @param tenantId     tenant id
@@ -46,7 +47,7 @@ public interface JobExecutionDao {
   Future<String> save(JobExecution jobExecution, String tenantId);
 
   /**
-   * Updates {@link JobExecution}
+   * Updates {@link JobExecution}.
    *
    * @param jobExecution entity to update
    * @param tenantId     tenant id
@@ -55,7 +56,7 @@ public interface JobExecutionDao {
   Future<JobExecution> updateJobExecution(JobExecution jobExecution, String tenantId);
 
   /**
-   * Searches for {@link JobExecution} by parent id
+   * Searches for {@link JobExecution} by parent id.
    *
    * @param parentId parent id
    * @param offset   starting index in a list of results
@@ -63,10 +64,11 @@ public interface JobExecutionDao {
    * @param tenantId tenant id
    * @return collection of JobExecutionCollection DTOs with specified parent id
    */
-  Future<JobExecutionDtoCollection> getChildrenJobExecutionsByParentId(String parentId, int offset, int limit, String tenantId);
+  Future<JobExecutionDtoCollection> getChildrenJobExecutionsByParentId(String parentId, int offset, int limit,
+                                                                       String tenantId);
 
   /**
-   * Searches for {@link JobExecution} by id
+   * Searches for {@link JobExecution} by id.
    *
    * @param id       jobExecution id
    * @param tenantId tenant id
@@ -76,17 +78,17 @@ public interface JobExecutionDao {
 
   /**
    * Updates {@link JobExecution} progress by jobExecutionId from the specified {@code progress}
-   * within transaction of the specified {@code connection}
+   * within transaction of the specified {@code connection}.
    *
-   * @param connection  transaction connection
-   * @param progress    jobExecution progress to update
-   * @param tenantId    tenant id
+   * @param connection transaction connection
+   * @param progress   jobExecution progress to update
+   * @param tenantId   tenant id
    * @return future of Void
    */
   Future<Void> updateJobExecutionProgress(Conn connection, Progress progress, String tenantId);
 
   /**
-   * Updates {@link JobExecution} in the db with row blocking
+   * Updates {@link JobExecution} in the db with row blocking.
    *
    * @param jobExecutionId JobExecution id
    * @param mutator        defines necessary changes to be made before save
@@ -95,33 +97,34 @@ public interface JobExecutionDao {
   Future<JobExecution> updateBlocking(String jobExecutionId, JobExecutionMutator mutator, String tenantId);
 
   /**
+   * Soft delete job executions.
    *
-   * @param ids JobExecution Logs to be deleted using Ids
+   * @param ids      JobExecution Logs to be deleted using Ids.
    * @param tenantId tenant id
    * @return future of boolean depending upon success and failure
    */
   Future<DeleteJobExecutionsResp> softDeleteJobExecutionsByIds(List<String> ids, String tenantId);
 
   /**
-   * Searches for {@link JobProfileInfo}
+   * Searches for {@link JobProfileInfo}.
    *
-   * @param offset   starting index in a list of results
-   * @param limit    maximum number of results to return
+   * @param offset starting index in a list of results
+   * @param limit  maximum number of results to return
    * @return future with {@link org.folio.rest.jaxrs.model.JobProfileInfoCollection}
    */
   Future<JobProfileInfoCollection> getRelatedJobProfiles(int offset, int limit, String tenantId);
 
   /**
-   * Searches for unique {@link JobExecutionUserInfo}
+   * Searches for unique {@link JobExecutionUserInfo}.
    *
-   * @param offset   starting index in a list of results
-   * @param limit    maximum number of results to return
+   * @param offset starting index in a list of results
+   * @param limit  maximum number of results to return
    * @return collection of JobExecutionUserInfoCollection dtos with userIds, firstNames, lastNames
    */
   Future<JobExecutionUserInfoCollection> getRelatedUsersInfo(int offset, int limit, String tenantId);
 
   /**
-   * Permanently deletes Job Executions from related tables depending upon difference in number of days
+   * Permanently deletes Job Executions from related tables depending upon difference in number of days.
    *
    * @param diffNumberOfDays difference in Number of Days from the day record marked for deletion
    * @param tenantId         tenant id

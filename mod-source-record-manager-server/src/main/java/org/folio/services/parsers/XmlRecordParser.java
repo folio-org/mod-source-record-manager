@@ -1,15 +1,14 @@
 package org.folio.services.parsers;
 
 import io.vertx.core.json.JsonObject;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import lombok.extern.log4j.Log4j2;
 import org.folio.rest.jaxrs.model.RecordsMetadata;
 import org.marc4j.MarcJsonWriter;
 import org.marc4j.MarcXmlReader;
 import org.marc4j.marc.Record;
-
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Record parser implementation for records in MARC XML format. Uses marc4j library
@@ -27,7 +26,7 @@ public class XmlRecordParser implements RecordParser {
         MarcJsonWriter writer = new MarcJsonWriter(os);
         Record record = reader.next();
         writer.write(record);
-        result.setParsedRecord(new JsonObject(new String(os.toByteArray())));
+        result.setParsedRecord(new JsonObject(os.toString()));
       } else {
         result.setParsedRecord(new JsonObject());
       }

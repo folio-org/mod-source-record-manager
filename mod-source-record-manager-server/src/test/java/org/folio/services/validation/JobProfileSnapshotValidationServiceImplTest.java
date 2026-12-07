@@ -1,38 +1,37 @@
 package org.folio.services.validation;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.folio.rest.jaxrs.model.ProfileType.ACTION_PROFILE;
+import static org.folio.rest.jaxrs.model.ProfileType.JOB_PROFILE;
+import static org.folio.rest.jaxrs.model.ProfileType.MAPPING_PROFILE;
+
 import io.vertx.core.json.JsonObject;
+import java.util.List;
 import org.folio.rest.jaxrs.model.ActionProfile;
 import org.folio.rest.jaxrs.model.EntityType;
 import org.folio.rest.jaxrs.model.JobProfile;
 import org.folio.rest.jaxrs.model.MappingProfile;
 import org.folio.rest.jaxrs.model.ProfileSnapshotWrapper;
-import org.junit.Test;
+import org.folio.rest.jaxrs.model.Record;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
-import java.util.List;
+class JobProfileSnapshotValidationServiceImplTest {
 
-import static org.folio.rest.jaxrs.model.ProfileType.ACTION_PROFILE;
-import static org.folio.rest.jaxrs.model.ProfileType.JOB_PROFILE;
-import static org.folio.rest.jaxrs.model.ProfileType.MAPPING_PROFILE;
-import static org.folio.rest.jaxrs.model.Record.RecordType.MARC_BIB;
-import static org.folio.rest.jaxrs.model.Record.RecordType.MARC_HOLDING;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-
-public class JobProfileSnapshotValidationServiceImplTest {
-
-  private JobProfile jobProfile = new JobProfile()
+  private final JobProfile jobProfile = new JobProfile()
     .withDataType(JobProfile.DataType.MARC);
 
-  private ActionProfile actionProfile = new ActionProfile()
+  private final ActionProfile actionProfile = new ActionProfile()
     .withName("Create Marc holdings")
     .withAction(ActionProfile.Action.CREATE)
     .withFolioRecord(ActionProfile.FolioRecord.HOLDINGS);
 
-  private MappingProfile mappingProfile = new MappingProfile()
+  private final MappingProfile mappingProfile = new MappingProfile()
     .withIncomingRecordType(EntityType.MARC_HOLDINGS)
     .withExistingRecordType(EntityType.HOLDINGS);
 
-  private ProfileSnapshotWrapper createMarcHoldingsJobProfileSnapshot = new ProfileSnapshotWrapper()
+  private final ProfileSnapshotWrapper createMarcHoldingsJobProfileSnapshot = new ProfileSnapshotWrapper()
     .withContentType(JOB_PROFILE)
     .withContent(jobProfile)
     .withChildSnapshotWrappers(List.of(new ProfileSnapshotWrapper()
@@ -44,20 +43,18 @@ public class JobProfileSnapshotValidationServiceImplTest {
       ))
     ));
 
-  private JobProfileSnapshotValidationServiceImpl jobProfileValidationService = new JobProfileSnapshotValidationServiceImpl();
+  private final JobProfileSnapshotValidationServiceImpl jobProfileValidationService =
+    new JobProfileSnapshotValidationServiceImpl();
 
-  @Test
-  public void shouldReturnFalseIfProfileSnapshotContainsMappingProfileIncompatibleWithRecordType() {
-    boolean isJobProfileCompatible =
-      jobProfileValidationService.isJobProfileCompatibleWithRecordType(createMarcHoldingsJobProfileSnapshot, MARC_BIB);
-    assertFalse(isJobProfileCompatible);
+  @DisplayName("should check compatibility of MARC holdings job profile with record type")
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({"MARC_BIB, false", "MARC_HOLDING, true"})
+  void shouldReturnCompatibility_whenRecordTypeIsChecked(Record.RecordType recordType, boolean expected) {
+    // when
+    boolean isCompatible = jobProfileValidationService
+      .isJobProfileCompatibleWithRecordType(createMarcHoldingsJobProfileSnapshot, recordType);
+
+    // then
+    assertThat(isCompatible).isEqualTo(expected);
   }
-
-  @Test
-  public void shouldReturnTrueIfProfileSnapshotContainsMappingProfileCompatibleWithMarcHoldingRecordType() {
-    boolean isJobProfileCompatible =
-      jobProfileValidationService.isJobProfileCompatibleWithRecordType(createMarcHoldingsJobProfileSnapshot, MARC_HOLDING);
-    assertTrue(isJobProfileCompatible);
-  }
-
 }

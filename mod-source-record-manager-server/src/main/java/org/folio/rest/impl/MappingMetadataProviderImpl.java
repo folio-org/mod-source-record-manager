@@ -5,20 +5,19 @@ import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import java.util.Map;
 import javax.ws.rs.BadRequestException;
+import javax.ws.rs.core.Response;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.folio.dataimport.util.ExceptionHelper;
 import org.folio.dataimport.util.ConnectionParams;
+import org.folio.dataimport.util.ExceptionHelper;
 import org.folio.rest.jaxrs.resource.MappingMetadata;
 import org.folio.rest.tools.utils.TenantTool;
 import org.folio.services.MappingMetadataService;
 import org.folio.services.util.QueryPathUtil;
 import org.folio.spring.SpringContextUtil;
 import org.springframework.beans.factory.annotation.Autowired;
-
-import javax.ws.rs.core.Response;
-import java.util.Map;
 
 @SuppressWarnings("java:S6813")
 public class MappingMetadataProviderImpl implements MappingMetadata {
@@ -34,7 +33,8 @@ public class MappingMetadataProviderImpl implements MappingMetadata {
 
   @Override
   public void getMappingMetadataByJobExecutionId(String jobExecutionId, Map<String, String> headers,
-                                                 Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                 Handler<AsyncResult<Response>> asyncResultHandler,
+                                                 Context vertxContext) {
     vertxContext.runOnContext(v -> {
       var tenantId = TenantTool.tenantId(headers);
       try {
@@ -46,8 +46,8 @@ public class MappingMetadataProviderImpl implements MappingMetadata {
           .otherwise(ExceptionHelper::mapExceptionToResponse)
           .onComplete(asyncResultHandler);
       } catch (Exception e) {
-        log.warn("getMappingMetadataByJobExecutionId:: Failed to retrieve MappingMetadataDto " +
-          "entity for JobExecution with id {} for tenant {}", jobExecutionId, tenantId, e);
+        log.warn("getMappingMetadataByJobExecutionId:: Failed to retrieve MappingMetadataDto "
+                 + "entity for JobExecution with id {} for tenant {}", jobExecutionId, tenantId, e);
         asyncResultHandler.handle(Future.succeededFuture(ExceptionHelper.mapExceptionToResponse(e)));
       }
     });
@@ -55,7 +55,8 @@ public class MappingMetadataProviderImpl implements MappingMetadata {
 
   @Override
   public void getMappingMetadataTypeByRecordType(String recordType, Map<String, String> headers,
-                                                 Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                 Handler<AsyncResult<Response>> asyncResultHandler,
+                                                 Context vertxContext) {
     vertxContext.runOnContext(v -> {
       var tenantId = TenantTool.tenantId(headers);
       try {
@@ -69,8 +70,8 @@ public class MappingMetadataProviderImpl implements MappingMetadata {
           .otherwise(ExceptionHelper::mapExceptionToResponse)
           .onComplete(asyncResultHandler);
       } catch (Exception e) {
-        log.warn("getMappingMetadataTypeByRecordType:: Failed to retrieve MappingMetadataDto entity for recordType {} and tenant {}",
-          recordType, tenantId, e);
+        log.warn("getMappingMetadataTypeByRecordType:: Failed to retrieve MappingMetadataDto "
+                 + "entity for recordType {} and tenant {}", recordType, tenantId, e);
         asyncResultHandler.handle(Future.succeededFuture(ExceptionHelper.mapExceptionToResponse(e)));
       }
     });

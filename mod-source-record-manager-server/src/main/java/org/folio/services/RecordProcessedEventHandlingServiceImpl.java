@@ -20,7 +20,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class RecordProcessedEventHandlingServiceImpl implements EventHandlingService {
 
-  public static final String ERROR_KEY = "ERROR";
   public static final String ERRORS_KEY = "ERRORS";
   private static final String EMPTY_ARRAY = "[]";
 
@@ -35,46 +34,33 @@ public class RecordProcessedEventHandlingServiceImpl implements EventHandlingSer
 
   @Override
   public Future<Boolean> handle(String eventContent, ConnectionParams params) {
-    Promise<Boolean> promise = Promise.promise();
     DataImportEventPayload dataImportEventPayload;
     try {
       dataImportEventPayload = Json.decodeValue(eventContent, DataImportEventPayloadWithoutCurrentNode.class);
     } catch (DecodeException e) {
       log.warn("handle:: Failed to read eventContent {}", eventContent, e);
-      promise.fail(e);
-      return promise.future();
+      return Future.failedFuture(e);
     }
+    return handlePayload(dataImportEventPayload, eventContent, params);
+  }
 
+  private Future<Boolean> handlePayload(DataImportEventPayload dataImportEventPayload, String eventContent,
+                                        ConnectionParams params) {
+    Promise<Boolean> promise = Promise.promise();
     String jobExecutionId = dataImportEventPayload.getJobExecutionId();
     try {
       DataImportEventTypes eventType = DataImportEventTypes.valueOf(dataImportEventPayload.getEventType());
-      int successCount = 0;
-      int errorCount = 0;
+      boolean isError;
       if (DataImportEventTypes.DI_COMPLETED.equals(eventType)) {
-        JsonArray errors = new JsonArray(dataImportEventPayload.getContext().get(ERRORS_KEY) != null ?
-          dataImportEventPayload.getContext().get(ERRORS_KEY) : EMPTY_ARRAY);
-        if (!errors.isEmpty()) {
-          errorCount++;
-        } else {
-          successCount++;
-        }
+        isError = hasErrors(dataImportEventPayload);
       } else if (DataImportEventTypes.DI_ERROR.equals(eventType)) {
-        errorCount++;
+        isError = true;
       } else {
         log.warn("handle:: Illegal event type specified '{}' ", eventType);
         return Future.succeededFuture(false);
       }
 
-      jobExecutionProgressService.updateCompletionCounts(jobExecutionId, successCount, errorCount, params)
-        .onComplete(ar -> {
-          if (ar.failed()) {
-            log.warn("handle:: Failed to handle {} event", eventType, ar.cause());
-            updateJobStatusToError(jobExecutionId, params)
-              .onComplete(statusAr -> promise.fail(ar.cause()));
-          } else {
-            promise.complete(true);
-          }
-        });
+      updateCompletionCounts(jobExecutionId, isError, eventType, params, promise);
     } catch (Exception e) {
       log.warn("handle:: Failed to handle event {}", eventContent, e);
       updateJobStatusToError(jobExecutionId, params);
@@ -83,11 +69,32 @@ public class RecordProcessedEventHandlingServiceImpl implements EventHandlingSer
     return promise.future();
   }
 
+  private boolean hasErrors(DataImportEventPayload dataImportEventPayload) {
+    JsonArray errors = new JsonArray(dataImportEventPayload.getContext().get(ERRORS_KEY) != null
+                                     ? dataImportEventPayload.getContext().get(ERRORS_KEY)
+                                     : EMPTY_ARRAY);
+    return !errors.isEmpty();
+  }
+
+  private void updateCompletionCounts(String jobExecutionId, boolean isError, DataImportEventTypes eventType,
+                                      ConnectionParams params, Promise<Boolean> promise) {
+    int successCount = isError ? 0 : 1;
+    int errorCount = isError ? 1 : 0;
+    jobExecutionProgressService.updateCompletionCounts(jobExecutionId, successCount, errorCount, params)
+      .onComplete(ar -> {
+        if (ar.failed()) {
+          log.warn("handle:: Failed to handle {} event", eventType, ar.cause());
+          updateJobStatusToError(jobExecutionId, params)
+            .onComplete(statusAr -> promise.fail(ar.cause()));
+        } else {
+          promise.complete(true);
+        }
+      });
+  }
+
   private Future<JobExecution> updateJobStatusToError(String jobExecutionId, ConnectionParams params) {
     return jobExecutionService.updateJobExecutionStatus(jobExecutionId, new StatusDto()
       .withStatus(StatusDto.Status.ERROR)
       .withErrorStatus(StatusDto.ErrorStatus.FILE_PROCESSING_ERROR), params);
   }
-
-
 }

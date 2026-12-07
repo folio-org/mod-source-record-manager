@@ -1,31 +1,30 @@
 package org.folio.verticle.consumers.consumerstorage;
 
-import org.folio.kafka.KafkaConsumerWrapper;
-import org.springframework.stereotype.Component;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.folio.kafka.KafkaConsumerWrapper;
+import org.springframework.stereotype.Component;
 
 @Component
 public class KafkaConsumersStorageImpl implements KafkaConsumersStorage {
 
-  private final Map<String, List<KafkaConsumerWrapper<?,?>>> consumerWrappersMap = new ConcurrentHashMap<>();
+  private final Map<String, List<KafkaConsumerWrapper<?, ?>>> consumerWrappersMap = new ConcurrentHashMap<>();
 
   @Override
-  public void addConsumer(String eventName, KafkaConsumerWrapper<?,?> consumer) {
+  public void addConsumer(String eventName, KafkaConsumerWrapper<?, ?> consumer) {
     consumerWrappersMap.computeIfAbsent(eventName, k -> new ArrayList<>()).add(consumer);
   }
 
   @Override
-  public Collection<KafkaConsumerWrapper<?,?>> getConsumersByEvent(String eventName) {
+  public Collection<KafkaConsumerWrapper<?, ?>> getConsumersByEvent(String eventName) {
     return consumerWrappersMap.get(eventName);
   }
 
   @Override
-  public Collection<KafkaConsumerWrapper<?,?>> getConsumersList() {
+  public Collection<KafkaConsumerWrapper<?, ?>> getConsumersList() {
     return consumerWrappersMap.values()
       .stream()
       .flatMap(Collection::stream)

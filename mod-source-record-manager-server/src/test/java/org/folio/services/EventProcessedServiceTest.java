@@ -1,29 +1,28 @@
 package org.folio.services;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.folio.services.AbstractChunkProcessingService.UNIQUE_CONSTRAINT_VIOLATION_CODE;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import io.vertx.core.Future;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
 import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
+import java.util.UUID;
 import org.folio.dao.EventProcessedDao;
 import org.folio.kafka.exception.DuplicateEventException;
-import org.junit.Before;
-import org.junit.Test;
-
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
+import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.UUID;
-
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.folio.services.AbstractChunkProcessingService.UNIQUE_CONSTRAINT_VIOLATION_CODE;
-import static org.junit.Assert.assertTrue;
-
-@RunWith(VertxUnitRunner.class)
-public class EventProcessedServiceTest {
+@ExtendWith(MockitoExtension.class)
+class EventProcessedServiceTest {
 
   private static final String EVENT_ID = UUID.randomUUID().toString();
   private static final String HANDLER_ID = UUID.randomUUID().toString();
@@ -35,65 +34,53 @@ public class EventProcessedServiceTest {
   @InjectMocks
   private EventProcessedServiceImpl eventProcessedService;
 
-  @Before
-  public void setUp() {
-    MockitoAnnotations.openMocks(this);
-  }
-
+  @DisplayName("should call DAO when event data is collected")
   @Test
-  public void shouldCallDaoForSuccessfulCase() {
+  void shouldCallDao_whenDataIsCollected() {
+    // given
     when(eventProcessedDao.save(HANDLER_ID, EVENT_ID, TENANT_ID)).thenReturn(Future.succeededFuture());
 
+    // when
     eventProcessedService.collectData(HANDLER_ID, EVENT_ID, TENANT_ID);
 
+    // then
     verify(eventProcessedDao).save(HANDLER_ID, EVENT_ID, TENANT_ID);
   }
 
-  @Test
-  public void shouldReturnFailedFutureWithDuplicateExceptionWhenConstraintViolation() {
-    when(eventProcessedDao.save(HANDLER_ID, EVENT_ID, TENANT_ID))
-      .thenReturn(Future.failedFuture(new PgException("DB error", "ERROR", UNIQUE_CONSTRAINT_VIOLATION_CODE, "ConstrainViolation")));
+  @DisplayName("should return failed future with duplicate event exception when constraint is violated")
+  @ParameterizedTest
+  @CsvSource({"collect data", "save and update counter"})
+  void shouldFailWithDuplicateEventException_whenConstraintIsViolated(String scenario) {
+    // given
+    givenDaoFails(UNIQUE_CONSTRAINT_VIOLATION_CODE, "ConstrainViolation");
 
+    // when
     Future<RowSet<Row>> future = eventProcessedService.collectData(HANDLER_ID, EVENT_ID, TENANT_ID);
 
+    // then
     verify(eventProcessedDao).save(HANDLER_ID, EVENT_ID, TENANT_ID);
-    assertTrue(future.failed());
-    assertTrue(future.cause() instanceof DuplicateEventException);
+    assertThat(future.failed()).as(scenario).isTrue();
+    assertThat(future.cause()).isInstanceOf(DuplicateEventException.class);
   }
 
-  @Test
-  public void shouldReturnFailedFutureWithDuplicateExceptionForSaveAndUpdateCounter() {
-    when(eventProcessedDao.save(HANDLER_ID, EVENT_ID, TENANT_ID))
-      .thenReturn(Future.failedFuture(new PgException("DB error", "ERROR", UNIQUE_CONSTRAINT_VIOLATION_CODE, "ConstrainViolation")));
+  @DisplayName("should return failed future with DB exception when DB fails")
+  @ParameterizedTest
+  @CsvSource({"collect data", "save and update counter"})
+  void shouldFailWithPgException_whenDbFails(String scenario) {
+    // given
+    givenDaoFails("ERROR_CODE", "DB is unavailable");
 
+    // when
     Future<RowSet<Row>> future = eventProcessedService.collectData(HANDLER_ID, EVENT_ID, TENANT_ID);
 
+    // then
     verify(eventProcessedDao).save(HANDLER_ID, EVENT_ID, TENANT_ID);
-    assertTrue(future.failed());
-    assertTrue(future.cause() instanceof DuplicateEventException);
+    assertThat(future.failed()).as(scenario).isTrue();
+    assertThat(future.cause()).isInstanceOf(PgException.class);
   }
 
-  @Test
-  public void shouldReturnFailedFutureWhenDbFails() {
+  private void givenDaoFails(String sqlState, String detail) {
     when(eventProcessedDao.save(HANDLER_ID, EVENT_ID, TENANT_ID))
-      .thenReturn(Future.failedFuture(new PgException("DB error", "ERROR", "ERROR_CODE", "DB is unavailable")));
-
-    Future<RowSet<Row>> future = eventProcessedService.collectData(HANDLER_ID, EVENT_ID, TENANT_ID);
-
-    verify(eventProcessedDao).save(HANDLER_ID, EVENT_ID, TENANT_ID);
-    assertTrue(future.failed());
-    assertTrue(future.cause() instanceof PgException);
+      .thenReturn(Future.failedFuture(new PgException("DB error", "ERROR", sqlState, detail)));
   }
-
-  @Test
-  public void shouldReturnFailedFutureWhenDbFailsForSaveAndUpdateCounter() {
-    when(eventProcessedDao.save(HANDLER_ID, EVENT_ID, TENANT_ID))
-      .thenReturn(Future.failedFuture(new PgException("DB error", "ERROR", "ERROR_CODE", "DB is unavailable")));
-
-    Future<RowSet<Row>> future = eventProcessedService.collectData(HANDLER_ID, EVENT_ID, TENANT_ID);
-    verify(eventProcessedDao).save(HANDLER_ID, EVENT_ID, TENANT_ID);
-    assertTrue(future.failed());
-    assertTrue(future.cause() instanceof PgException);
-  }
-
 }

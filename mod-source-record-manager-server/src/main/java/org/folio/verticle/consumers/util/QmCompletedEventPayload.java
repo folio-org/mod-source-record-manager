@@ -1,10 +1,5 @@
 package org.folio.verticle.consumers.util;
 
-import lombok.Value;
+public record QmCompletedEventPayload(String recordId, String errorMessage) {
 
-@Value
-public class QmCompletedEventPayload {
-
-  String recordId;
-  String errorMessage;
 }

@@ -2,7 +2,6 @@ package org.folio.services.mappers.processor;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-
 import com.github.benmanes.caffeine.cache.AsyncLoadingCache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.google.common.base.Objects;
@@ -11,18 +10,17 @@ import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.json.JsonObject;
-import java.util.Arrays;
+import io.vertx.core.json.jackson.DatabindCodec;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
-
-import io.vertx.core.json.jackson.DatabindCodec;
 import lombok.extern.log4j.Log4j2;
 import org.apache.commons.lang3.StringUtils;
-
 import org.folio.AuthorityIdentifierType;
 import org.folio.AuthorityNoteType;
 import org.folio.AuthoritySourceFile;
@@ -93,18 +91,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Provider for mapping parameters, uses in-memory cache to store parameters there
+ * Provider for mapping parameters, uses in-memory cache to store parameters there.
  */
 @Log4j2
 @Component
 public class MappingParametersProvider {
 
-  @Value("${srm.mapping.parameters.settings.limit:1000}")
-  private int settingsLimit;
-
   private static final String TENANT_SETTINGS_TIME_ZONE_URL = "/locale";
   private static final String LINKING_RULES_URL = "/linking-rules/instance-authority";
-
   private static final String ELECTRONIC_ACCESS_PARAM = "electronicAccessRelationships";
   private static final String IDENTIFIER_TYPES_RESPONSE_PARAM = "identifierTypes";
   private static final String CLASSIFICATION_TYPES_RESPONSE_PARAM = "classificationTypes";
@@ -136,10 +130,10 @@ public class MappingParametersProvider {
   private static final String SUBJECTS_TYPES_RESPONSE_PARAM = "subjectTypes";
   private static final String INSTANCE_DATE_TYPES_RESPONSE_PARAM = "instanceDateTypes";
   private static final String TIMEZONE_RESPONSE = "timezone";
-
   private static final int CACHE_EXPIRATION_TIME_IN_SECONDS = 60;
-
   private final InternalCache internalCache;
+  @Value("${srm.mapping.parameters.settings.limit:1000}")
+  private int settingsLimit;
 
   public MappingParametersProvider(Vertx vertx) {
     this.internalCache = new InternalCache(vertx);
@@ -156,97 +150,80 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Performs initialization for mapping parameters
+   * Performs initialization for mapping parameters.
    *
    * @param mappingParams given params to initialize
    * @param okapiParams   okapi connection params
    * @return initialized mapping params
    */
-  private Future<MappingParameters> initializeParameters(MappingParameters mappingParams, ConnectionParams okapiParams) {
+  private Future<MappingParameters> initializeParameters(MappingParameters mappingParams,
+                                                         ConnectionParams okapiParams) {
     log.debug("initializeParameters:: initializing mapping parameters...");
-    Future<List<IdentifierType>> identifierTypesFuture = getIdentifierTypes(okapiParams);
-    Future<List<ClassificationType>> classificationTypesFuture = getClassificationTypes(okapiParams);
-    Future<List<InstanceType>> instanceTypesFuture = getInstanceTypes(okapiParams);
-    Future<List<ElectronicAccessRelationship>> electronicAccessRelationshipsFuture = getElectronicAccessRelationships(okapiParams);
-    Future<List<InstanceFormat>> instanceFormatsFuture = getInstanceFormats(okapiParams);
-    Future<List<ContributorType>> contributorTypesFuture = getContributorTypes(okapiParams);
-    Future<List<ContributorNameType>> contributorNameTypesFuture = getContributorNameTypes(okapiParams);
-    Future<List<InstanceNoteType>> instanceNoteTypesFuture = getInstanceNoteTypes(okapiParams);
-    Future<List<AlternativeTitleType>> alternativeTitleTypesFuture = getAlternativeTitleTypes(okapiParams);
-    Future<List<IssuanceMode>> issuanceModesFuture = getIssuanceModes(okapiParams);
-    Future<List<InstanceStatus>> instanceStatusesFuture = getInstanceStatuses(okapiParams);
-    Future<List<NatureOfContentTerm>> natureOfContentTermsFuture = getNatureOfContentTerms(okapiParams);
-    Future<List<InstanceRelationshipType>> instanceRelationshipTypesFuture = getInstanceRelationshipTypes(okapiParams);
-    Future<List<HoldingsType>> holdingsTypesFuture = getHoldingsTypes(okapiParams);
-    Future<List<HoldingsNoteType>> holdingsNoteTypesFuture = getHoldingsNoteTypes(okapiParams);
-    Future<List<IllPolicy>> illPoliciesFuture = getIllPolicies(okapiParams);
-    Future<List<CallNumberType>> callNumberTypesFuture = getCallNumberTypes(okapiParams);
-    Future<List<StatisticalCode>> statisticalCodesFuture = getStatisticalCodes(okapiParams);
-    Future<List<StatisticalCodeType>> statisticalCodeTypesFuture = getStatisticalCodeTypes(okapiParams);
-    Future<List<Location>> locationsFuture = getLocations(okapiParams);
-    Future<List<MaterialType>> materialTypesFuture = getMaterialTypes(okapiParams);
-    Future<List<ItemDamageStatus>> itemDamagedStatusesFuture = getItemDamagedStatuses(okapiParams);
-    Future<List<LoanType>> loanTypesFuture = getLoanTypes(okapiParams);
-    Future<List<ItemNoteType>> itemNoteTypesFuture = getItemNoteTypes(okapiParams);
-    Future<List<AuthorityNoteType>> authorityNoteTypesFuture = getAuthorityNoteTypes(okapiParams);
-    Future<List<AuthoritySourceFile>> authoritySourceFilesFuture = getAuthoritySourceFiles(okapiParams);
-    Future<List<SubjectSource>> subjectSourcesFuture = getSubjectSources(okapiParams);
-    Future<List<SubjectType>> subjectTypesFuture = getSubjectTypes(okapiParams);
-    Future<List<InstanceDateType>> instanceDateTypesFuture = getInstanceDateTypes(okapiParams);
-    Future<List<MarcFieldProtectionSetting>> marcFieldProtectionSettingsFuture = getMarcFieldProtectionSettings(okapiParams);
-    Future<String> tenantSettingsTimeZoneFuture = getTenantSettingsTimeZone(okapiParams);
-    Future<List<LinkingRuleDto>> linkingRulesFuture = getLinkingRules(okapiParams);
-    Future<List<AuthorityIdentifierType>> authorityIdentifierTypesFuture = getAuthorityIdentifierTypes(okapiParams);
+    List<Future<?>> loadingFutures = new ArrayList<>();
+    loadingFutures.addAll(loadInstanceSettings(mappingParams, okapiParams));
+    loadingFutures.addAll(loadHoldingsAndItemSettings(mappingParams, okapiParams));
+    loadingFutures.addAll(loadAuthorityAndOtherSettings(mappingParams, okapiParams));
 
+    return Future.join(loadingFutures)
+      .map(ar -> mappingParams.withInitializedState(true))
+      .onFailure(e -> log.error("initializeParameters:: Something happened while initializing mapping parameters", e));
+  }
 
-    return Future.join(Arrays.asList(identifierTypesFuture, classificationTypesFuture, instanceTypesFuture, instanceFormatsFuture,
-        contributorTypesFuture, contributorNameTypesFuture, electronicAccessRelationshipsFuture, instanceNoteTypesFuture, alternativeTitleTypesFuture,
-        issuanceModesFuture, instanceStatusesFuture, natureOfContentTermsFuture, instanceRelationshipTypesFuture, holdingsTypesFuture, holdingsNoteTypesFuture,
-        illPoliciesFuture, callNumberTypesFuture, statisticalCodesFuture, statisticalCodeTypesFuture, locationsFuture, materialTypesFuture, itemDamagedStatusesFuture,
-        loanTypesFuture, itemNoteTypesFuture, authorityNoteTypesFuture, authoritySourceFilesFuture,subjectSourcesFuture, subjectTypesFuture, instanceDateTypesFuture, marcFieldProtectionSettingsFuture, tenantSettingsTimeZoneFuture,
-        linkingRulesFuture, authorityIdentifierTypesFuture))
-      .map(ar ->
-        mappingParams
-          .withInitializedState(true)
-          .withIdentifierTypes(identifierTypesFuture.result())
-          .withClassificationTypes(classificationTypesFuture.result())
-          .withInstanceTypes(instanceTypesFuture.result())
-          .withElectronicAccessRelationships(electronicAccessRelationshipsFuture.result())
-          .withInstanceFormats(instanceFormatsFuture.result())
-          .withContributorTypes(contributorTypesFuture.result())
-          .withContributorNameTypes(contributorNameTypesFuture.result())
-          .withInstanceNoteTypes(instanceNoteTypesFuture.result())
-          .withAlternativeTitleTypes(alternativeTitleTypesFuture.result())
-          .withIssuanceModes(issuanceModesFuture.result())
-          .withInstanceStatuses(instanceStatusesFuture.result())
-          .withNatureOfContentTerms(natureOfContentTermsFuture.result())
-          .withInstanceRelationshipTypes(instanceRelationshipTypesFuture.result())
-          .withInstanceRelationshipTypes(instanceRelationshipTypesFuture.result())
-          .withHoldingsTypes(holdingsTypesFuture.result())
-          .withHoldingsNoteTypes(holdingsNoteTypesFuture.result())
-          .withIllPolicies(illPoliciesFuture.result())
-          .withCallNumberTypes(callNumberTypesFuture.result())
-          .withStatisticalCodes(statisticalCodesFuture.result())
-          .withStatisticalCodeTypes(statisticalCodeTypesFuture.result())
-          .withLocations(locationsFuture.result())
-          .withMaterialTypes(materialTypesFuture.result())
-          .withItemDamagedStatuses(itemDamagedStatusesFuture.result())
-          .withLoanTypes(loanTypesFuture.result())
-          .withItemNoteTypes(itemNoteTypesFuture.result())
-          .withAuthorityIdentifierTypes(authorityIdentifierTypesFuture.result())
-          .withAuthorityNoteTypes(authorityNoteTypesFuture.result())
-          .withAuthoritySourceFiles(authoritySourceFilesFuture.result())
-          .withSubjectSources(subjectSourcesFuture.result())
-          .withSubjectTypes(subjectTypesFuture.result())
-          .withInstanceDateTypes(instanceDateTypesFuture.result())
-          .withMarcFieldProtectionSettings(marcFieldProtectionSettingsFuture.result())
-          .withTenantConfigurationZone(tenantSettingsTimeZoneFuture.result())
-          .withLinkingRules(linkingRulesFuture.result())
-      ).onFailure(e -> log.error("initializeParameters:: Something happened while initializing mapping parameters", e));
+  private List<Future<?>> loadInstanceSettings(MappingParameters mappingParams, ConnectionParams okapiParams) {
+    return List.of(
+      assign(getIdentifierTypes(okapiParams), mappingParams::withIdentifierTypes),
+      assign(getClassificationTypes(okapiParams), mappingParams::withClassificationTypes),
+      assign(getInstanceTypes(okapiParams), mappingParams::withInstanceTypes),
+      assign(getElectronicAccessRelationships(okapiParams), mappingParams::withElectronicAccessRelationships),
+      assign(getInstanceFormats(okapiParams), mappingParams::withInstanceFormats),
+      assign(getContributorTypes(okapiParams), mappingParams::withContributorTypes),
+      assign(getContributorNameTypes(okapiParams), mappingParams::withContributorNameTypes),
+      assign(getInstanceNoteTypes(okapiParams), mappingParams::withInstanceNoteTypes),
+      assign(getAlternativeTitleTypes(okapiParams), mappingParams::withAlternativeTitleTypes),
+      assign(getIssuanceModes(okapiParams), mappingParams::withIssuanceModes),
+      assign(getInstanceStatuses(okapiParams), mappingParams::withInstanceStatuses),
+      assign(getNatureOfContentTerms(okapiParams), mappingParams::withNatureOfContentTerms),
+      assign(getInstanceRelationshipTypes(okapiParams), mappingParams::withInstanceRelationshipTypes));
+  }
+
+  private List<Future<?>> loadHoldingsAndItemSettings(MappingParameters mappingParams, ConnectionParams okapiParams) {
+    return List.of(
+      assign(getHoldingsTypes(okapiParams), mappingParams::withHoldingsTypes),
+      assign(getHoldingsNoteTypes(okapiParams), mappingParams::withHoldingsNoteTypes),
+      assign(getIllPolicies(okapiParams), mappingParams::withIllPolicies),
+      assign(getCallNumberTypes(okapiParams), mappingParams::withCallNumberTypes),
+      assign(getStatisticalCodes(okapiParams), mappingParams::withStatisticalCodes),
+      assign(getStatisticalCodeTypes(okapiParams), mappingParams::withStatisticalCodeTypes),
+      assign(getLocations(okapiParams), mappingParams::withLocations),
+      assign(getMaterialTypes(okapiParams), mappingParams::withMaterialTypes),
+      assign(getItemDamagedStatuses(okapiParams), mappingParams::withItemDamagedStatuses),
+      assign(getLoanTypes(okapiParams), mappingParams::withLoanTypes),
+      assign(getItemNoteTypes(okapiParams), mappingParams::withItemNoteTypes));
+  }
+
+  private List<Future<?>> loadAuthorityAndOtherSettings(MappingParameters mappingParams,
+                                                        ConnectionParams okapiParams) {
+    return List.of(
+      assign(getAuthorityNoteTypes(okapiParams), mappingParams::withAuthorityNoteTypes),
+      assign(getAuthoritySourceFiles(okapiParams), mappingParams::withAuthoritySourceFiles),
+      assign(getSubjectSources(okapiParams), mappingParams::withSubjectSources),
+      assign(getSubjectTypes(okapiParams), mappingParams::withSubjectTypes),
+      assign(getInstanceDateTypes(okapiParams), mappingParams::withInstanceDateTypes),
+      assign(getMarcFieldProtectionSettings(okapiParams), mappingParams::withMarcFieldProtectionSettings),
+      assign(getTenantSettingsTimeZone(okapiParams), mappingParams::withTenantConfigurationZone),
+      assign(getLinkingRules(okapiParams), mappingParams::withLinkingRules),
+      assign(getAuthorityIdentifierTypes(okapiParams), mappingParams::withAuthorityIdentifierTypes));
+  }
+
+  private <T> Future<T> assign(Future<T> loadingFuture, Consumer<T> setter) {
+    return loadingFuture.map(value -> {
+      setter.accept(value);
+      return value;
+    });
   }
 
   /**
-   * Requests for Authority Identifier types from application Settings (mod-entities-links)
+   * Requests for Authority Identifier types from application Settings (mod-entities-links).
    *
    * @param params connection parameters
    * @return List of Authority Identifier types
@@ -264,7 +241,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Identifier types from application Settings (mod-inventory-storage)
+   * Requests for Identifier types from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Identifier types
@@ -276,7 +253,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Classification types from application Settings (mod-inventory-storage)
+   * Requests for Classification types from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Classification types
@@ -288,7 +265,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Instance types from application Settings (mod-inventory-storage)
+   * Requests for Instance types from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Instance types
@@ -300,7 +277,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Electronic access relationships from application Settings (mod-inventory-storage)
+   * Requests for Electronic access relationships from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Electronic Access Relationships
@@ -312,7 +289,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Instance formats from application Settings (mod-inventory-storage)
+   * Requests for Instance formats from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Instance formats
@@ -324,7 +301,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Contributor types from application Settings (mod-inventory-storage)
+   * Requests for Contributor types from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Contributor types
@@ -336,7 +313,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Contributor name types from application Settings (mod-inventory-storage)
+   * Requests for Contributor name types from application Settings (mod-inventory-storage).
    *
    * @param params Okapi connection parameters
    * @return List of Contributor name types
@@ -348,7 +325,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Instance note types from application Settings (mod-inventory-storage)
+   * Requests for Instance note types from application Settings (mod-inventory-storage).
    * *
    *
    * @param params Okapi connection parameters
@@ -469,7 +446,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Issuance modes from application Settings (mod-inventory-storage)
+   * Requests for Issuance modes from application Settings (mod-inventory-storage).
    * *
    *
    * @param params Okapi connection parameters
@@ -482,7 +459,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Subject sources from application Settings (mod-inventory-storage)
+   * Requests for Subject sources from application Settings (mod-inventory-storage).
    * *
    *
    * @param params Okapi connection parameters
@@ -495,7 +472,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Subject types from application Settings (mod-inventory-storage)
+   * Requests for Subject types from application Settings (mod-inventory-storage).
    * *
    *
    * @param params Okapi connection parameters
@@ -508,7 +485,7 @@ public class MappingParametersProvider {
   }
 
   /**
-   * Requests for Instance Date Types from application Settings (mod-inventory-storage)
+   * Requests for Instance Date Types from application Settings (mod-inventory-storage).
    * *
    *
    * @param params Okapi connection parameters
@@ -532,7 +509,8 @@ public class MappingParametersProvider {
     RestUtil.doRequestWithSystemUser(params, TENANT_SETTINGS_TIME_ZONE_URL, HttpMethod.GET, null).onComplete(ar -> {
       if (RestUtil.validateAsyncResult(ar, promise)) {
         JsonObject response = ar.result().getJson();
-        if (response != null && response.containsKey(TIMEZONE_RESPONSE) && StringUtils.isNotBlank(response.getString(TIMEZONE_RESPONSE))) {
+        if (response != null && response.containsKey(TIMEZONE_RESPONSE) && StringUtils.isNotBlank(
+          response.getString(TIMEZONE_RESPONSE))) {
           promise.complete(response.getString(TIMEZONE_RESPONSE));
         } else {
           promise.complete(StringUtils.EMPTY);
@@ -558,7 +536,7 @@ public class MappingParametersProvider {
         if (StringUtils.isNotBlank(response)) {
           List<LinkingRuleDto> linkingRules = new LinkedList<>();
           try {
-            linkingRules = DatabindCodec.mapper().readValue(response, new TypeReference<>(){});
+            linkingRules = DatabindCodec.mapper().readValue(response, new TypeReference<>() { });
           } catch (JsonProcessingException e) {
             log.warn("Unable to parse linking rules response", e);
             promise.complete(Collections.emptyList());
@@ -598,13 +576,63 @@ public class MappingParametersProvider {
   }
 
   /**
+   * In-memory cache to store mapping params.
+   */
+  private class InternalCache {
+    private final AsyncLoadingCache<MappingParameterKey, MappingParameters> cache;
+
+    InternalCache(Vertx vertx) {
+      this.cache =
+        Caffeine.newBuilder()
+          /*
+              In order to do not break down Vert.x threading model
+              we need to delegate cache internal activities to the event-loop thread.
+          */
+          .executor(serviceExecutor -> vertx.runOnContext(ar -> serviceExecutor.run()))
+          .expireAfterAccess(CACHE_EXPIRATION_TIME_IN_SECONDS, TimeUnit.SECONDS)
+          .buildAsync(
+            (key, executor) -> {
+              CompletableFuture<MappingParameters> future = new CompletableFuture<>();
+              executor.execute(
+                () ->
+                  initializeParameters(
+                    new MappingParameters().withInitializedState(false),
+                    key.getConnectionParams())
+                    .onComplete(ar -> future.complete(ar.result())));
+              return future;
+            });
+    }
+
+    /**
+     * Provides mapping parameters by the given key.
+     *
+     * @param key key with which the specified MappingParameters are associated
+     * @return mapping params for the given key
+     */
+    public Future<MappingParameters> get(MappingParameterKey key) {
+      Promise<MappingParameters> promise = Promise.promise();
+      this.cache
+        .get(key)
+        .whenComplete(
+          (mappingParameters, exception) -> {
+            if (exception != null) {
+              promise.fail(exception);
+            } else {
+              promise.complete(mappingParameters);
+            }
+          });
+      return promise.future();
+    }
+  }
+
+  /**
    * This class is used as a composite key that holds the intended key and okapi connection parameters that will be used
    * to load missing parameters from the cache. Equality for this class is determined by only comparing the intended key
    * . This means that two MappingParameterKey objects with the same key but different okapiParams will the equal.
    */
   public static class MappingParameterKey {
-    private String key;
-    private ConnectionParams okapiConnectionParams;
+    private final String key;
+    private final ConnectionParams okapiConnectionParams;
 
     public MappingParameterKey(String key, ConnectionParams okapiParams) {
       this.key = key;
@@ -620,66 +648,20 @@ public class MappingParametersProvider {
     }
 
     @Override
-    public boolean equals(Object o) {
-      if (this == o) return true;
-      if (o == null || getClass() != o.getClass()) return false;
-      MappingParameterKey that = (MappingParameterKey) o;
-      return Objects.equal(key, that.key);
-    }
-
-    @Override
     public int hashCode() {
       return Objects.hashCode(key);
     }
-  }
 
-  /**
-   * In-memory cache to store mapping params
-   */
-  private class InternalCache {
-    private AsyncLoadingCache<MappingParameterKey, MappingParameters> cache;
-
-    public InternalCache(Vertx vertx) {
-      this.cache =
-          Caffeine.newBuilder()
-              /*
-                  In order to do not break down Vert.x threading model
-                  we need to delegate cache internal activities to the event-loop thread.
-              */
-              .executor(serviceExecutor -> vertx.runOnContext(ar -> serviceExecutor.run()))
-              .expireAfterAccess(CACHE_EXPIRATION_TIME_IN_SECONDS, TimeUnit.SECONDS)
-              .buildAsync(
-                  (key, executor) -> {
-                    CompletableFuture<MappingParameters> future = new CompletableFuture<>();
-                    executor.execute(
-                        () ->
-                            initializeParameters(
-                                    new MappingParameters().withInitializedState(false),
-                                    key.getConnectionParams())
-                                .onComplete(ar -> future.complete(ar.result())));
-                    return future;
-                  });
-    }
-
-    /**
-     * Provides mapping parameters by the given key.
-     *
-     * @param key key with which the specified MappingParameters are associated
-     * @return mapping params for the given key
-     */
-    public Future<MappingParameters> get(MappingParameterKey key) {
-      Promise<MappingParameters> promise = Promise.promise();
-      this.cache
-          .get(key)
-          .whenComplete(
-              (mappingParameters, exception) -> {
-                if (exception != null) {
-                  promise.fail(exception);
-                } else {
-                  promise.complete(mappingParameters);
-                }
-              });
-      return promise.future();
+    @Override
+    public boolean equals(Object o) {
+      if (this == o) {
+        return true;
+      }
+      if (o == null || getClass() != o.getClass()) {
+        return false;
+      }
+      MappingParameterKey that = (MappingParameterKey) o;
+      return Objects.equal(key, that.key);
     }
   }
 }

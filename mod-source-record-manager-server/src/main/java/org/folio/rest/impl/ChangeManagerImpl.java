@@ -1,15 +1,22 @@
 package org.folio.rest.impl;
 
+import static java.lang.String.format;
+
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import java.util.Map;
+import javax.ws.rs.BadRequestException;
+import javax.ws.rs.NotFoundException;
+import javax.ws.rs.core.Response;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.message.ParameterizedMessage;
-import org.folio.dataimport.util.ExceptionHelper;
 import org.folio.dataimport.util.ConnectionParams;
+import org.folio.dataimport.util.DataImportHeaders;
+import org.folio.dataimport.util.ExceptionHelper;
 import org.folio.kafka.exception.DuplicateEventException;
 import org.folio.rest.jaxrs.model.DeleteJobExecutionsReq;
 import org.folio.rest.jaxrs.model.InitJobExecutionsRqDto;
@@ -25,18 +32,10 @@ import org.folio.spring.SpringContextUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 
-import javax.ws.rs.BadRequestException;
-import javax.ws.rs.NotFoundException;
-import javax.ws.rs.core.Response;
-import java.util.Map;
-
-import static java.lang.String.format;
-
 @SuppressWarnings("java:S6813")
 public class ChangeManagerImpl implements ChangeManager {
 
   private static final Logger log = LogManager.getLogger();
-  private static final String CHUNK_ID_HEADER = "chunkId";
 
   @Autowired
   private JobExecutionService jobExecutionService;
@@ -49,7 +48,9 @@ public class ChangeManagerImpl implements ChangeManager {
   }
 
   @Override
-  public void deleteChangeManagerJobExecutions(DeleteJobExecutionsReq entity, Map<String, String> headers, Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+  public void deleteChangeManagerJobExecutions(DeleteJobExecutionsReq entity, Map<String, String> headers,
+                                               Handler<AsyncResult<Response>> asyncResultHandler,
+                                               Context vertxContext) {
     vertxContext.runOnContext(c -> {
       try {
         var tenantId = TenantTool.tenantId(headers);
@@ -88,14 +89,16 @@ public class ChangeManagerImpl implements ChangeManager {
 
   @Override
   public void putChangeManagerJobExecutionsById(String id, JobExecution entity, Map<String, String> headers,
-                                                Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                Handler<AsyncResult<Response>> asyncResultHandler,
+                                                Context vertxContext) {
     vertxContext.runOnContext(v -> {
       try {
         entity.setId(id);
         log.debug("putChangeManagerJobExecutionsById:: jobExecutionId {}", entity.getId());
         ConnectionParams params = new ConnectionParams(headers);
         jobExecutionService.updateJobExecutionWithSnapshotStatus(entity, params)
-          .map(updatedEntity -> (Response) PutChangeManagerJobExecutionsByIdResponse.respond200WithApplicationJson(updatedEntity))
+          .map(updatedEntity -> (Response) PutChangeManagerJobExecutionsByIdResponse.respond200WithApplicationJson(
+            updatedEntity))
           .otherwise(ExceptionHelper::mapExceptionToResponse)
           .onComplete(asyncResultHandler);
       } catch (Exception e) {
@@ -107,7 +110,8 @@ public class ChangeManagerImpl implements ChangeManager {
 
   @Override
   public void getChangeManagerJobExecutionsById(String id, Map<String, String> headers,
-                                                Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                Handler<AsyncResult<Response>> asyncResultHandler,
+                                                Context vertxContext) {
     vertxContext.runOnContext(c -> {
       try {
         var tenantId = TenantTool.tenantId(headers);
@@ -128,12 +132,12 @@ public class ChangeManagerImpl implements ChangeManager {
 
   @Override
   public void deleteChangeManagerJobExecutionsById(String id, Map<String, String> okapiHeaders,
-                                                   Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                   Handler<AsyncResult<Response>> asyncResultHandler,
+                                                   Context vertxContext) {
     log.warn("deleteChangeManagerJobExecutionsById:: Method is not implemented");
     asyncResultHandler.handle(Future.succeededFuture(
       PostChangeManagerJobExecutionsRecordsByIdResponse.respond500WithTextPlain("Method is not implemented")));
   }
-
 
   @Override
   public void getChangeManagerJobExecutionsChildrenById(String id, int limit, String totalRecords, int offset,
@@ -158,7 +162,8 @@ public class ChangeManagerImpl implements ChangeManager {
 
   @Override
   public void putChangeManagerJobExecutionsStatusById(String id, StatusDto entity, Map<String, String> headers,
-                                                      Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                      Handler<AsyncResult<Response>> asyncResultHandler,
+                                                      Context vertxContext) {
     vertxContext.runOnContext(v -> {
       try {
         log.debug("putChangeManagerJobExecutionsStatusById:: jobExecutionId {}", id);
@@ -176,7 +181,9 @@ public class ChangeManagerImpl implements ChangeManager {
   }
 
   @Override
-  public void putChangeManagerJobExecutionsJobProfileById(String id, JobProfileInfo entity, Map<String, String> headers, Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+  public void putChangeManagerJobExecutionsJobProfileById(String id, JobProfileInfo entity, Map<String, String> headers,
+                                                          Handler<AsyncResult<Response>> asyncResultHandler,
+                                                          Context vertxContext) {
     vertxContext.runOnContext(v -> {
       try {
         log.debug("putChangeManagerJobExecutionsJobProfileById:: jobExecutionId {}", id);
@@ -196,26 +203,22 @@ public class ChangeManagerImpl implements ChangeManager {
   @Override
   public void postChangeManagerJobExecutionsRecordsById(String id, boolean acceptInstanceId, RawRecordsDto entity,
                                                         Map<String, String> headers,
-                                                        Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                        Handler<AsyncResult<Response>> asyncResultHandler,
+                                                        Context vertxContext) {
     vertxContext.runOnContext(v -> {
       try {
-        log.debug("putChangeManagerJobExecutionsJobProfileById:: jobExecutionId {}, rawRecordsId {}", id, entity.getId());
-        headers.put(CHUNK_ID_HEADER, entity.getId());
+        log.debug("putChangeManagerJobExecutionsJobProfileById:: jobExecutionId {}, rawRecordsId {}", id,
+          entity.getId());
+        headers.put(DataImportHeaders.CHUNK_ID, entity.getId());
         ConnectionParams params = new ConnectionParams(headers);
         eventDrivenChunkProcessingService.processChunk(entity, id, acceptInstanceId, params)
           .map(processed -> PostChangeManagerJobExecutionsRecordsByIdResponse.respond204())
           .map(Response.class::cast)
-          .otherwise(ex -> {
-            if (ex instanceof DuplicateEventException) {
-              log.warn("postChangeManagerJobExecutionsRecordsById:: Failed to process chunk of RawRecords with JobExecutionId {} with RawRecordsId {}: {}", id, entity.getId(), ex.getMessage());
-              return ExceptionHelper.mapExceptionToResponse(new BadRequestException(ex.getMessage()));
-            } else {
-              return ExceptionHelper.mapExceptionToResponse(ex);
-            }
-          })
+          .otherwise(ex -> mapChunkProcessingError(ex, id, entity))
           .onComplete(asyncResultHandler);
       } catch (Exception e) {
-        log.warn(getMessage("postChangeManagerJobExecutionsRecordsById:: Failed to process chunk of RawRecords with JobExecution id {}", e, id));
+        log.warn(getMessage("postChangeManagerJobExecutionsRecordsById:: Failed to process chunk of RawRecords "
+                            + "with JobExecution id {}", e, id));
         asyncResultHandler.handle(Future.succeededFuture(ExceptionHelper.mapExceptionToResponse(e)));
       }
     });
@@ -223,7 +226,8 @@ public class ChangeManagerImpl implements ChangeManager {
 
   @Override
   public void deleteChangeManagerJobExecutionsRecordsById(String id, Map<String, String> headers,
-                                                          Handler<AsyncResult<Response>> asyncResultHandler, Context vertxContext) {
+                                                          Handler<AsyncResult<Response>> asyncResultHandler,
+                                                          Context vertxContext) {
     vertxContext.runOnContext(v -> {
       try {
         log.debug("deleteChangeManagerJobExecutionsRecordsById:: jobExecutionId {}", id);
@@ -234,10 +238,23 @@ public class ChangeManagerImpl implements ChangeManager {
           .otherwise(ExceptionHelper::mapExceptionToResponse)
           .onComplete(asyncResultHandler);
       } catch (Exception e) {
-        log.warn(getMessage("deleteChangeManagerJobExecutionsRecordsById:: Failed to delete records for JobExecution id {}", e, id));
+        log.warn(
+          getMessage("deleteChangeManagerJobExecutionsRecordsById:: Failed to delete records for JobExecution id {}", e,
+            id));
         asyncResultHandler.handle(Future.succeededFuture(ExceptionHelper.mapExceptionToResponse(e)));
       }
     });
+  }
+
+  private Response mapChunkProcessingError(Throwable ex, String id, RawRecordsDto entity) {
+    if (ex instanceof DuplicateEventException) {
+      log.warn("postChangeManagerJobExecutionsRecordsById:: Failed to process "
+               + "chunk of RawRecords with JobExecutionId {} with RawRecordsId {}: {}",
+        id, entity.getId(), ex.getMessage());
+      return ExceptionHelper.mapExceptionToResponse(new BadRequestException(ex.getMessage()));
+    } else {
+      return ExceptionHelper.mapExceptionToResponse(ex);
+    }
   }
 
   private ParameterizedMessage getMessage(String pattern, Exception e, String... params) {

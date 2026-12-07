@@ -21,10 +21,10 @@ public interface DiErrorPayloadBuilder {
    * to show particular error message for each log entry separately.
    * Imports should finish with Completed with errors status instead of Fail or stuck.
    *
-   * @param throwable throwable that occurs
-   * @param okapiParams the okapi params
+   * @param throwable      throwable that occurs
+   * @param okapiParams    the okapi params
    * @param jobExecutionId the job execution id
-   * @param record the incoming record
+   * @param record         the incoming record
    * @return event payload with DI_ERROR event type and error message
    */
   Future<DataImportEventPayload> buildEventPayload(Throwable throwable,

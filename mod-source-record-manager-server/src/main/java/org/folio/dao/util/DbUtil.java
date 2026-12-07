@@ -1,14 +1,13 @@
 package org.folio.dao.util;
 
 import io.vertx.core.Future;
+import java.util.function.Function;
 import lombok.extern.log4j.Log4j2;
 import org.folio.rest.persist.Conn;
 import org.folio.rest.persist.PostgresClient;
 
-import java.util.function.Function;
-
 /**
- * Util class containing helper methods for interacting with db
+ * Util class containing helper methods for interacting with db.
  */
 @Log4j2
 public final class DbUtil {
@@ -17,7 +16,7 @@ public final class DbUtil {
   }
 
   /**
-   * Executes passed action in transaction
+   * Executes passed action in transaction.
    *
    * @param postgresClient Postgres Client
    * @param action         action that needs to be executed in transaction

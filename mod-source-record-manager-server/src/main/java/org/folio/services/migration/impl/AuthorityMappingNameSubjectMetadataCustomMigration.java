@@ -14,7 +14,8 @@ public class AuthorityMappingNameSubjectMetadataCustomMigration extends BaseMapp
 
   private static final int ORDER = 4;
   private static final UUID MIGRATION_ID = UUID.fromString("09ceac2a-07a0-452f-a3b5-b26a60723a7a");
-  private static final String DESCRIPTION = "Authority mapping rules: update rules for name fields with subject metadata";
+  private static final String DESCRIPTION =
+    "Authority mapping rules: update rules for name fields with subject metadata";
 
   public AuthorityMappingNameSubjectMetadataCustomMigration(MappingRuleService mappingRuleService) {
     super(MARC_AUTHORITY, ORDER, DESCRIPTION, MIGRATION_ID, mappingRuleService);
@@ -44,6 +45,5 @@ public class AuthorityMappingNameSubjectMetadataCustomMigration extends BaseMapp
         }
       }
     }
-
   }
 }

@@ -3,17 +3,17 @@ package org.folio.services.parsers;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Wrapper for parsing result
+ * Wrapper for parsing result.
  */
 public class ParsedResult {
 
   /**
-   * Record in json representation
+   * Record in json representation.
    */
   private JsonObject parsedRecord;
 
   /**
-   * Errors array in json representation
+   * Errors array in json representation.
    */
   private JsonObject errors;
 
@@ -39,9 +39,6 @@ public class ParsedResult {
 
   @Override
   public String toString() {
-    return "ParsedResult{" +
-      "parsedRecord=" + parsedRecord +
-      ", errors=" + errors +
-      '}';
+    return "ParsedResult{parsedRecord=%s, errors=%s}".formatted(parsedRecord, errors);
   }
 }

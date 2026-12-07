@@ -1,28 +1,26 @@
 package org.folio.services.parsers;
 
-import java.util.List;
-
-import org.folio.rest.jaxrs.model.RecordsMetadata;
-
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import java.util.List;
+import org.folio.rest.jaxrs.model.RecordsMetadata;
 
 /**
- * Common interface for Record Parser. Parsers for each format should implement it
+ * Common interface for Record Parser. Parsers for each format should implement it.
  */
 public interface RecordParser {
 
   /**
-   * Method parses record and return String with json representation of record
+   * Method parses record and return String with json representation of record.
    *
    * @param rawRecord - String with raw record
    * @return - Wrapper for parsed record in json format.
-   * Can contains errors descriptions if parsing was failed
+   *   Can contains errors descriptions if parsing was failed
    */
   ParsedResult parseRecord(String rawRecord);
 
   /**
-   * @return - format which RecordParser can parse
+   * Returns format which RecordParser can parse.
    */
   RecordsMetadata.ContentType getParserFormat();
 
@@ -33,5 +31,4 @@ public interface RecordParser {
     errorObjects.forEach(errors::add);
     result.setErrors(errorObject);
   }
-
 }

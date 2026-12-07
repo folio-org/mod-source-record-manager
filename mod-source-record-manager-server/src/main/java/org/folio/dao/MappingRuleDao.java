@@ -1,27 +1,25 @@
 package org.folio.dao;
 
-import java.util.Optional;
-
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
-
+import java.util.Optional;
 import org.folio.Record;
 
 /**
- * Mapping rules DAO
+ * Mapping rules DAO.
  */
 public interface MappingRuleDao {
   /**
-   * Returns default rules represented in JsonObject for given tenant
+   * Returns default rules represented in JsonObject for given tenant.
    *
-   * @param tenantId tenant
+   * @param tenantId   tenant
    * @param recordType type of rules (MARC_BIB or MARK_HOLDING)
    * @return optional of rules
    */
   Future<Optional<JsonObject>> get(Record.RecordType recordType, String tenantId);
 
   /**
-   * Saves rules
+   * Saves rules.
    *
    * @param rules    rules
    * @param tenantId tenant
@@ -30,11 +28,11 @@ public interface MappingRuleDao {
   Future<String> save(JsonObject rules, Record.RecordType recordType, String tenantId);
 
   /**
-   * Updates rules if exist
+   * Updates rules if exist.
    *
-   * @param rules    rules
+   * @param rules      rules
    * @param recordType type of rules (MARC_BIB or MARK_HOLDING)
-   * @param tenantId tenant
+   * @param tenantId   tenant
    * @return updated rules
    */
   Future<JsonObject> update(JsonObject rules, Record.RecordType recordType, String tenantId);

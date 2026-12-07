@@ -1,37 +1,31 @@
 package org.folio.services.util;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.folio.rest.jaxrs.model.EntityType;
 import org.folio.rest.jaxrs.model.Record;
-import static org.junit.Assert.assertEquals;
-import org.junit.Test;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
-public class RecordConversionUtilTest {
+class RecordConversionUtilTest {
 
-  @Test
-  public void shouldReturnMarcBib() {
-    EntityType entityType = RecordConversionUtil.getEntityType(new Record().withRecordType(Record.RecordType.MARC_BIB));
+  @DisplayName("should return entity type matching record type")
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({
+    "MARC_BIB, MARC_BIBLIOGRAPHIC",
+    "MARC_AUTHORITY, MARC_AUTHORITY",
+    "MARC_HOLDING, MARC_HOLDINGS",
+    "EDIFACT, EDIFACT_INVOICE"
+  })
+  void shouldReturnMatchingEntityType(Record.RecordType recordType, EntityType expected) {
+    // given
+    var record = new Record().withRecordType(recordType);
 
-    assertEquals(EntityType.MARC_BIBLIOGRAPHIC, entityType);
-  }
+    // when
+    EntityType entityType = RecordConversionUtil.getEntityType(record);
 
-  @Test
-  public void shouldReturnMarcAuthority() {
-    EntityType entityType = RecordConversionUtil.getEntityType(new Record().withRecordType(Record.RecordType.MARC_AUTHORITY));
-
-    assertEquals(EntityType.MARC_AUTHORITY, entityType);
-  }
-
-  @Test
-  public void shouldReturnMarcHolding() {
-    EntityType entityType = RecordConversionUtil.getEntityType(new Record().withRecordType(Record.RecordType.MARC_HOLDING));
-
-    assertEquals(EntityType.MARC_HOLDINGS, entityType);
-  }
-
-  @Test
-  public void shouldReturnEdifactInvoice() {
-    EntityType entityType = RecordConversionUtil.getEntityType(new Record().withRecordType(Record.RecordType.EDIFACT));
-
-    assertEquals(EntityType.EDIFACT_INVOICE, entityType);
+    // then
+    assertThat(entityType).isEqualTo(expected);
   }
 }

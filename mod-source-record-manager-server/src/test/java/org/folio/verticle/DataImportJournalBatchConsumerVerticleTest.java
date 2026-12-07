@@ -1,5 +1,14 @@
 package org.folio.verticle;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.processors.UnicastProcessor;
@@ -7,11 +16,17 @@ import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
+import io.vertx.junit5.VertxExtension;
 import io.vertx.kafka.client.common.TopicPartition;
 import io.vertx.kafka.client.consumer.OffsetAndMetadata;
 import io.vertx.rxjava3.kafka.client.consumer.KafkaConsumer;
 import io.vertx.rxjava3.kafka.client.consumer.KafkaConsumerRecord;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.folio.dataimport.util.ConnectionParams;
@@ -21,193 +36,143 @@ import org.folio.services.journal.BatchJournalService;
 import org.folio.services.journal.BatchableJournalRecord;
 import org.folio.util.JournalEvent;
 import org.folio.verticle.consumers.util.EventTypeHandlerSelector;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.springframework.beans.factory.annotation.Qualifier;
 
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.TimeUnit;
+@ExtendWith(VertxExtension.class)
+class DataImportJournalBatchConsumerVerticleTest {
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-@RunWith(VertxUnitRunner.class)
-public class DataImportJournalBatchConsumerVerticleTest {
+  private static final String TENANT_ID = "test-tenant";
 
   @Mock
   private BatchJournalService batchJournalService;
-
-  // Add other mocked dependencies that are @Autowired in the verticle
   @Mock
   private EventTypeHandlerSelector eventTypeHandlerSelector;
   @Mock
-  @Qualifier("newKafkaConfig")
   private KafkaConfig kafkaConfig;
+  @Captor
+  private ArgumentCaptor<List<JournalRecord>> recordsCaptor;
+  @Captor
+  private ArgumentCaptor<Map<TopicPartition, OffsetAndMetadata>> offsetsCaptor;
 
   @InjectMocks
   private DataImportJournalBatchConsumerVerticle verticle;
 
-  private io.vertx.rxjava3.core.Vertx rxVertx;
-
-  @Before
-  public void setUp() throws Exception {
-    // Initialize mocks
+  @BeforeEach
+  void setUp(Vertx vertx) throws Exception {
     MockitoAnnotations.openMocks(this).close();
 
-    Vertx vertx = Vertx.vertx();
-    rxVertx = new io.vertx.rxjava3.core.Vertx(vertx);
-
-    // Inject vertx and other dependencies manually if needed
-    FieldUtils.writeField(verticle, "vertx", rxVertx, true);
+    FieldUtils.writeField(verticle, "vertx", new io.vertx.rxjava3.core.Vertx(vertx), true);
     FieldUtils.writeField(verticle, "eventTypeHandlerSelector", eventTypeHandlerSelector, true);
     FieldUtils.writeField(verticle, "kafkaConfig", kafkaConfig, true);
   }
 
   @Test
-  public void testSaveJournalRecordsSuccessfully() throws Exception {
-    // Prepare test data
-    String tenantId = "test-tenant";
+  @DisplayName("should save journal records with generated id when batch save succeeds")
+  void shouldSaveJournalRecords_whenBatchSaveSucceeds() throws Exception {
+    // given
     JournalRecord journalRecord = new JournalRecord()
       .withJobExecutionId("job123")
       .withSourceId("source123")
       .withEntityType(JournalRecord.EntityType.INSTANCE)
       .withActionType(JournalRecord.ActionType.CREATE)
       .withActionStatus(JournalRecord.ActionStatus.COMPLETED);
+    List<BatchableJournalRecord> records = List.of(new BatchableJournalRecord(journalRecord, TENANT_ID));
+    stubSaveBatch(Future.succeededFuture());
 
-    BatchableJournalRecord batchableRecord = new BatchableJournalRecord(journalRecord, tenantId);
-    List<BatchableJournalRecord> records = Collections.singletonList(batchableRecord);
+    var processor = createProcessor();
+    var flowable = processor.onBackpressureBuffer(1000).serialize().replay();
+    // subscriber that requests data in advance
+    final var testSubscriber = flowable.test(1);
 
-    // Mock the service to succeed
-    doAnswer(invocation -> {
-      Handler<AsyncResult<Void>> handler = invocation.getArgument(2);
-      handler.handle(Future.succeededFuture());
-      return null;
-    }).when(batchJournalService).saveBatchWithResponse(any(), eq(tenantId), any());
-
-    // Create test data stream
-    UnicastProcessor<Pair<Optional<DataImportJournalBatchConsumerVerticle.Bundle>, Collection<BatchableJournalRecord>>> processor =
-      UnicastProcessor.create();
-
-    // Add backpressure buffer to the flowable
-    var flowable = processor
-      .onBackpressureBuffer(1000)
-      .serialize()
-      .replay();
-
-    // Create test subscriber that requests data in advance
-    var testSubscriber = flowable.test(1);
-
-    // Act
-    Completable completable = verticle.saveJournalRecords(flowable);
+    // when
+    final Completable completable = verticle.saveJournalRecords(flowable);
     flowable.connect();
-
-    // Send test data through the processor
     processor.onNext(Pair.of(Optional.empty(), records));
     processor.onComplete();
 
-    // Verify completion with proper waiting
     TestObserver<Void> testObserver = completable.test();
-    testSubscriber.awaitCount(1);  // Wait for the item to be processed
-    testObserver.await(2, TimeUnit.SECONDS);  // Wait for completion
+    testSubscriber.awaitCount(1);
+    assertThat(testObserver.await(2, TimeUnit.SECONDS)).isTrue();
 
-    // Verify service call
-    ArgumentCaptor<List<JournalRecord>> recordsCaptor = ArgumentCaptor.forClass(List.class);
-    verify(batchJournalService).saveBatchWithResponse(recordsCaptor.capture(), eq(tenantId), any());
-
+    // then
+    verify(batchJournalService).saveBatchWithResponse(recordsCaptor.capture(), eq(TENANT_ID), any());
     JournalRecord savedRecord = recordsCaptor.getValue().getFirst();
-    assertNotNull("JournalRecord ID should be set", savedRecord.getId());
-    assertEquals("JobExecutionId should match", "job123", savedRecord.getJobExecutionId());
+    assertThat(savedRecord.getId()).as("JournalRecord ID should be set").isNotNull();
+    assertThat(savedRecord.getJobExecutionId()).as("JobExecutionId should match").isEqualTo("job123");
   }
 
   @Test
-  public void testCommitKafkaEventsWhenSaveFails() throws Exception {
-    // Prepare test data
-    String tenantId = "test-tenant";
+  @DisplayName("should commit Kafka offsets when batch save fails")
+  void shouldCommitKafkaOffsets_whenBatchSaveFails() throws Exception {
+    // given
     JournalRecord journalRecord = new JournalRecord()
       .withJobExecutionId("job456")
       .withSourceId("source456")
       .withEntityType(JournalRecord.EntityType.HOLDINGS)
       .withActionType(JournalRecord.ActionType.UPDATE);
+    final List<BatchableJournalRecord> records = List.of(new BatchableJournalRecord(journalRecord, TENANT_ID));
 
-    BatchableJournalRecord batchableRecord = new BatchableJournalRecord(journalRecord, tenantId);
-    List<BatchableJournalRecord> records = Collections.singletonList(batchableRecord);
+    final var vertxConsumerMock = mockKafkaConsumer();
+    stubSaveBatch(Future.failedFuture(new RuntimeException("Database error")));
 
-    // Mock Kafka consumer components
-    KafkaConsumer<String, byte[]> kafkaConsumerMock = mock(KafkaConsumer.class);
-    io.vertx.kafka.client.consumer.KafkaConsumer<String, byte[]> vertxConsumerMock =
-      mock(io.vertx.kafka.client.consumer.KafkaConsumer.class);
-    when(kafkaConsumerMock.getDelegate()).thenReturn(vertxConsumerMock);
-    FieldUtils.writeField(verticle, "kafkaConsumer", kafkaConsumerMock, true);
+    var processor = createProcessor();
+    var flowable = processor.onBackpressureBuffer(1000).serialize().replay();
 
-    // Mock service to fail
-    doAnswer(invocation -> {
-      Handler<AsyncResult<Void>> handler = invocation.getArgument(2);
-      handler.handle(Future.failedFuture(new RuntimeException("Database error")));
-      return null;
-    }).when(batchJournalService).saveBatchWithResponse(any(), eq(tenantId), any());
+    var bundle = createBundle();
 
-    // Create test stream with Kafka bundle
-    UnicastProcessor<Pair<Optional<DataImportJournalBatchConsumerVerticle.Bundle>, Collection<BatchableJournalRecord>>> processor =
-      UnicastProcessor.create();
-
-    var flowable = processor
-      .onBackpressureBuffer(1000)
-      .serialize()
-      .replay();
-
-    // Create Kafka bundle with test offset
-    KafkaConsumerRecord<String, byte[]> recordMock = mock(KafkaConsumerRecord.class);
-    when(recordMock.topic()).thenReturn("test-topic");
-    when(recordMock.partition()).thenReturn(0);
-    when(recordMock.offset()).thenReturn(123L);
-
-    JournalEvent event = new JournalEvent();
-    ConnectionParams params = new ConnectionParams(new HashMap<>());
-    DataImportJournalBatchConsumerVerticle.Bundle bundle =
-      new DataImportJournalBatchConsumerVerticle.Bundle(recordMock, event, params);
-
-    // Act
-    Completable completable = verticle.saveJournalRecords(flowable);
+    // when
+    final Completable completable = verticle.saveJournalRecords(flowable);
     flowable.connect();
-
-    // Send data with Kafka bundle
     processor.onNext(Pair.of(Optional.of(bundle), records));
     processor.onComplete();
 
-    // Verify
     TestObserver<Void> testObserver = completable.test();
-    testObserver.await(2, TimeUnit.SECONDS);
+    assertThat(testObserver.await(2, TimeUnit.SECONDS)).isTrue();
 
-    // 1. Verify service was called
-    verify(batchJournalService).saveBatchWithResponse(any(), eq(tenantId), any());
-
-    // 2. Verify commit was attempted with correct offset
-    ArgumentCaptor<Map<TopicPartition, OffsetAndMetadata>> offsetsCaptor =
-      ArgumentCaptor.forClass(Map.class);
+    // then
+    verify(batchJournalService).saveBatchWithResponse(any(), eq(TENANT_ID), any());
     verify(vertxConsumerMock, timeout(1000)).commit(offsetsCaptor.capture());
+    assertThat(offsetsCaptor.getValue().get(new TopicPartition("test-topic", 0)).getOffset())
+      .as("Should commit offset 124")
+      .isEqualTo(124L);
+  }
 
-    TopicPartition expectedTp = new TopicPartition("test-topic", 0);
-    OffsetAndMetadata expectedOffset = new OffsetAndMetadata(124L, null);
+  private io.vertx.kafka.client.consumer.KafkaConsumer<String, byte[]> mockKafkaConsumer()
+    throws IllegalAccessException {
+    KafkaConsumer<String, byte[]> kafkaConsumerMock = mock();
+    io.vertx.kafka.client.consumer.KafkaConsumer<String, byte[]> vertxConsumerMock = mock();
+    when(kafkaConsumerMock.getDelegate()).thenReturn(vertxConsumerMock);
+    FieldUtils.writeField(verticle, "kafkaConsumer", kafkaConsumerMock, true);
+    return vertxConsumerMock;
+  }
 
-    assertEquals("Should commit offset 124",
-      expectedOffset.getOffset(),
-      offsetsCaptor.getValue().get(expectedTp).getOffset());
+  private static DataImportJournalBatchConsumerVerticle.Bundle createBundle() {
+    KafkaConsumerRecord<String, byte[]> recordMock = mock();
+    when(recordMock.topic()).thenReturn("test-topic");
+    when(recordMock.partition()).thenReturn(0);
+    when(recordMock.offset()).thenReturn(123L);
+    return new DataImportJournalBatchConsumerVerticle.Bundle(recordMock, new JournalEvent(),
+      new ConnectionParams(new HashMap<>()));
+  }
+
+  private void stubSaveBatch(Future<Void> result) {
+    doAnswer(invocation -> {
+      Handler<AsyncResult<Void>> handler = invocation.getArgument(2);
+      handler.handle(result);
+      return null;
+    }).when(batchJournalService).saveBatchWithResponse(any(), eq(TENANT_ID), any());
+  }
+
+  private static UnicastProcessor<Pair<Optional<DataImportJournalBatchConsumerVerticle.Bundle>,
+    Collection<BatchableJournalRecord>>> createProcessor() {
+    return UnicastProcessor.create();
   }
 }
