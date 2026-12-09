@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class DistributionKeyGenerator {
 
+  @SuppressWarnings("java:S3749")
   private final AtomicInteger counter = new AtomicInteger();
   private final int maxDistributionNum;
 

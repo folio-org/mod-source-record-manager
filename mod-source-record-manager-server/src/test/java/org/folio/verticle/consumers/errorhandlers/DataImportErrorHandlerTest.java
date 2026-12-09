@@ -47,16 +47,15 @@ class DataImportErrorHandlerTest {
   @DisplayName("should republish the original event when the deduplication lookup failed")
   void shouldRepublishOriginalEvent_whenDeduplicationLookupFailed() {
     // given
-    var record = diEventRecord().withHeader("recordId", "r1").build();
+    var eventRecord = diEventRecord().withHeader("recordId", "r1").build();
     try (MockedStatic<EventHandlingUtil> util = Mockito.mockStatic(EventHandlingUtil.class)) {
-      util.when(() -> EventHandlingUtil.sendEventToKafka(any(Event.class), any(List.class),
-          any(KafkaConfig.class), any()))
+      util.when(() -> EventHandlingUtil.sendEventToKafka(any(Event.class), any(), any(KafkaConfig.class), any()))
         .thenReturn(Future.succeededFuture(true));
       var eventCaptor = ArgumentCaptor.forClass(Event.class);
       var headersCaptor = ArgumentCaptor.<List<KafkaHeader>>captor();
 
       // when
-      handler.handle(new DeduplicationLookupException(new SQLException("timeout")), record);
+      handler.handle(new DeduplicationLookupException(new SQLException("timeout")), eventRecord);
 
       // then
       util.verify(() -> EventHandlingUtil.sendEventToKafka(eventCaptor.capture(), headersCaptor.capture(),
@@ -72,14 +71,13 @@ class DataImportErrorHandlerTest {
   @DisplayName("should schedule the republish with backoff when the deduplication lookup failed")
   void shouldScheduleRepublishWithBackoff_whenDeduplicationLookupFailed() {
     // given
-    var record = diEventRecord().withHeader(RedeliveryPolicy.RETRY_COUNT_HEADER, "2").build();
+    var eventRecord = diEventRecord().withHeader(RedeliveryPolicy.RETRY_COUNT_HEADER, "2").build();
     try (MockedStatic<EventHandlingUtil> util = Mockito.mockStatic(EventHandlingUtil.class)) {
-      util.when(() -> EventHandlingUtil.sendEventToKafka(any(Event.class), any(List.class),
-          any(KafkaConfig.class), any()))
+      util.when(() -> EventHandlingUtil.sendEventToKafka(any(Event.class), any(), any(KafkaConfig.class), any()))
         .thenReturn(Future.succeededFuture(true));
 
       // when
-      handler.handle(new DeduplicationLookupException(new SQLException("timeout")), record);
+      handler.handle(new DeduplicationLookupException(new SQLException("timeout")), eventRecord);
 
       // then
       verify(vertx).setTimer(eq(4000L), any());
@@ -90,13 +88,12 @@ class DataImportErrorHandlerTest {
   @DisplayName("should not republish the event when retries are exhausted")
   void shouldNotRepublishEvent_whenRetriesExhausted() {
     // given
-    var record = diEventRecord()
+    var eventRecord = diEventRecord()
       .withHeader(RedeliveryPolicy.RETRY_COUNT_HEADER, String.valueOf(RedeliveryPolicy.MAX_RETRIES))
       .build();
     try (MockedStatic<EventHandlingUtil> util = Mockito.mockStatic(EventHandlingUtil.class)) {
-
       // when
-      handler.handle(new DeduplicationLookupException(new SQLException("timeout")), record);
+      handler.handle(new DeduplicationLookupException(new SQLException("timeout")), eventRecord);
 
       // then
       verify(vertx, never()).setTimer(anyLong(), any());
@@ -108,11 +105,10 @@ class DataImportErrorHandlerTest {
   @DisplayName("should not republish the event when the failure is not a deduplication lookup")
   void shouldNotRepublishEvent_whenFailureIsNotDeduplicationLookup() {
     // given
-    var record = diEventRecord().build();
+    var eventRecord = diEventRecord().build();
     try (MockedStatic<EventHandlingUtil> util = Mockito.mockStatic(EventHandlingUtil.class)) {
-
       // when
-      handler.handle(new DuplicateEventException("duplicate"), record);
+      handler.handle(new DuplicateEventException("duplicate"), eventRecord);
 
       // then
       verify(vertx, never()).setTimer(anyLong(), any());

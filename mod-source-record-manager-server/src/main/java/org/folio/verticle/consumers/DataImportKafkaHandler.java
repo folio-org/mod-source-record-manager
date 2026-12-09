@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 
 @Log4j2
 @Component
-@Qualifier("DataImportKafkaHandler")
+@Qualifier("dataImportKafkaHandler")
 public class DataImportKafkaHandler implements AsyncRecordHandler<String, byte[]> {
 
   public static final String DATA_IMPORT_KAFKA_HANDLER_UUID = "6713adda-72ce-11ec-90d6-0242ac120003";
@@ -41,14 +41,14 @@ public class DataImportKafkaHandler implements AsyncRecordHandler<String, byte[]
   }
 
   @Override
-  public Future<String> handle(KafkaConsumerRecord<String, byte[]> record) {
+  public Future<String> handle(KafkaConsumerRecord<String, byte[]> consumerRecord) {
     try {
       Promise<String> result = Promise.promise();
-      List<KafkaHeader> kafkaHeaders = record.headers();
+      List<KafkaHeader> kafkaHeaders = consumerRecord.headers();
       ConnectionParams okapiConnectionParams = ConnectionParams.createSystemUserConnectionParams(
         KafkaHeaderUtils.kafkaHeadersToMap(kafkaHeaders));
       String recordId = okapiConnectionParams.getHeaders().get(DataImportHeaders.RECORD_ID);
-      Event event = DatabindCodec.mapper().readValue(record.value(), Event.class);
+      Event event = DatabindCodec.mapper().readValue(consumerRecord.value(), Event.class);
       String jobExecutionId = extractJobExecutionId(kafkaHeaders);
       log.info("handle:: Event was received with recordId: '{}' event type: '{}' with jobExecutionId: '{}'", recordId,
         event.getEventType(), jobExecutionId);

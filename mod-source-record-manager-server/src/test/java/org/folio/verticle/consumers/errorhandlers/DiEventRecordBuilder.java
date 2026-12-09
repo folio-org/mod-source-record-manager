@@ -19,7 +19,7 @@ final class DiEventRecordBuilder {
   static final String EVENT_ID = "c9d09a5e-73ba-11ec-90d6-0242ac120003";
   static final String TENANT = "diku";
 
-  private final ConsumerRecord<String, byte[]> record;
+  private final ConsumerRecord<String, byte[]> consumerRecord;
 
   private DiEventRecordBuilder() {
     var event = new Event()
@@ -27,7 +27,8 @@ final class DiEventRecordBuilder {
       .withEventType(DI_ERROR.value())
       .withEventPayload("{}")
       .withEventMetadata(new EventMetadata().withTenantId(TENANT));
-    record = new ConsumerRecord<>("topic", 0, 0, "1", Json.encode(event).getBytes(StandardCharsets.UTF_8));
+    var payload = Json.encode(event).getBytes(StandardCharsets.UTF_8);
+    consumerRecord = new ConsumerRecord<>("topic", 0, 0, "1", payload);
     withHeader(XOkapiHeaders.TENANT, TENANT);
   }
 
@@ -36,11 +37,11 @@ final class DiEventRecordBuilder {
   }
 
   DiEventRecordBuilder withHeader(String name, String value) {
-    record.headers().add(new RecordHeader(name, value.getBytes(StandardCharsets.UTF_8)));
+    consumerRecord.headers().add(new RecordHeader(name, value.getBytes(StandardCharsets.UTF_8)));
     return this;
   }
 
   KafkaConsumerRecordImpl<String, byte[]> build() {
-    return new KafkaConsumerRecordImpl<>(record);
+    return new KafkaConsumerRecordImpl<>(consumerRecord);
   }
 }

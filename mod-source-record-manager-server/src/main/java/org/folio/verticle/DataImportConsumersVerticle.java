@@ -22,14 +22,15 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Scope(SCOPE_PROTOTYPE)
+@SuppressWarnings("java:S6813")
 public class DataImportConsumersVerticle extends AbstractConsumersVerticle<String, byte[]> {
 
   @Autowired
-  @Qualifier("DataImportKafkaHandler")
+  @Qualifier("dataImportKafkaHandler")
   private AsyncRecordHandler<String, byte[]> dataImportKafkaHandler;
 
   @Autowired
-  @Qualifier("DataImportErrorHandler")
+  @Qualifier("dataImportErrorHandler")
   private ProcessRecordErrorHandler<String, byte[]> errorHandler;
 
   @Override

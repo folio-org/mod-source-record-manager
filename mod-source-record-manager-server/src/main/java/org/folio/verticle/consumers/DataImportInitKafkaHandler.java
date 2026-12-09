@@ -31,18 +31,18 @@ public class DataImportInitKafkaHandler implements AsyncRecordHandler<String, St
   }
 
   @Override
-  public Future<String> handle(KafkaConsumerRecord<String, String> record) {
+  public Future<String> handle(KafkaConsumerRecord<String, String> consumerRecord) {
     try {
-      List<KafkaHeader> kafkaHeaders = record.headers();
+      List<KafkaHeader> kafkaHeaders = consumerRecord.headers();
       ConnectionParams okapiParams = ConnectionParams.createSystemUserConnectionParams(
         KafkaHeaderUtils.kafkaHeadersToMap(kafkaHeaders));
-      Event event = Json.decodeValue(record.value(), Event.class);
+      Event event = Json.decodeValue(consumerRecord.value(), Event.class);
       DataImportInitConfig initConfig = Json.decodeValue(event.getEventPayload(), DataImportInitConfig.class);
 
       return jobExecutionProgressService.initializeJobExecutionProgress(initConfig.getJobExecutionId(),
           initConfig.getTotalRecords(), okapiParams.getTenantId())
         .compose(p -> checkAndUpdateToInProgressState(initConfig.getJobExecutionId(), okapiParams))
-        .compose(p -> Future.succeededFuture(record.key()));
+        .compose(p -> Future.succeededFuture(consumerRecord.key()));
     } catch (Exception e) {
       log.warn("handle:: Error during processing event for import job progress initialization", e);
       return Future.failedFuture(e);

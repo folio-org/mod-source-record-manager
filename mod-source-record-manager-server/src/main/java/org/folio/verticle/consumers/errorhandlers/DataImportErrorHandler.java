@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
  */
 @Log4j2
 @Component
-@Qualifier("DataImportErrorHandler")
+@Qualifier("dataImportErrorHandler")
 public class DataImportErrorHandler implements ProcessRecordErrorHandler<String, byte[]> {
 
   private final Vertx vertx;
@@ -40,15 +40,15 @@ public class DataImportErrorHandler implements ProcessRecordErrorHandler<String,
   }
 
   @Override
-  public void handle(Throwable throwable, KafkaConsumerRecord<String, byte[]> record) {
+  public void handle(Throwable throwable, KafkaConsumerRecord<String, byte[]> consumerRecord) {
     if (!(throwable instanceof DeduplicationLookupException)) {
       log.warn("handle:: Event processing failed and will not be redelivered, topic: {}, offset: {}",
-        record.topic(), record.offset(), throwable);
+        consumerRecord.topic(), consumerRecord.offset(), throwable);
       return;
     }
     try {
-      var event = DatabindCodec.mapper().readValue(record.value(), Event.class);
-      var headers = kafkaHeadersToMap(record.headers());
+      var event = DatabindCodec.mapper().readValue(consumerRecord.value(), Event.class);
+      var headers = kafkaHeadersToMap(consumerRecord.headers());
       int attemptsMade = policy.attemptsMade(headers);
       if (policy.isExhausted(attemptsMade)) {
         log.error("handle:: Giving up redelivery of event {} of type {} after {} attempts, "
@@ -57,9 +57,10 @@ public class DataImportErrorHandler implements ProcessRecordErrorHandler<String,
           headers.get(DataImportHeaders.JOB_EXECUTION_ID), headers.get(DataImportHeaders.RECORD_ID));
         return;
       }
-      redeliver(event, record.key(), headers, attemptsMade);
+      redeliver(event, consumerRecord.key(), headers, attemptsMade);
     } catch (Exception e) {
-      log.error("handle:: Failed to redeliver event, topic: {}, offset: {}", record.topic(), record.offset(), e);
+      log.error("handle:: Failed to redeliver event, topic: {}, offset: {}",
+        consumerRecord.topic(), consumerRecord.offset(), e);
     }
   }
 

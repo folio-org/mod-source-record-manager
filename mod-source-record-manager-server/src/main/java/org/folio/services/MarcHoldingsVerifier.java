@@ -90,10 +90,10 @@ public class MarcHoldingsVerifier {
   /**
    * Marks a holdings record without a usable 004 field as an error record.
    */
-  void markMissing004Link(Record record, Object rawContent) {
+  void markMissing004Link(Record sourceRecord, Object rawContent) {
     log.warn(HOLDINGS_004_TAG_ERROR_MESSAGE);
-    record.setParsedRecord(null);
-    record.setErrorRecord(new ErrorRecord()
+    sourceRecord.setParsedRecord(null);
+    sourceRecord.setErrorRecord(new ErrorRecord()
       .withContent(rawContent)
       .withDescription(new JsonObject().put(MESSAGE_KEY, HOLDINGS_004_TAG_ERROR_MESSAGE).encode()));
   }
@@ -116,7 +116,7 @@ public class MarcHoldingsVerifier {
                                             Promise<List<Record>> promise) {
     Future.all(batchList)
       .onComplete(as -> {
-        if (IterableUtils.matchesAll(records, record -> record.getRecordType() == MARC_HOLDING)) {
+        if (IterableUtils.matchesAll(records, sourceRecord -> sourceRecord.getRecordType() == MARC_HOLDING)) {
           var invalidMarcBibIds = batchList
             .stream()
             .map(Future::result)
@@ -124,9 +124,9 @@ public class MarcHoldingsVerifier {
             .toList();
           log.info("filterMarcHoldingsBy004Field:: MARC_BIB invalid list ids: {}", invalidMarcBibIds);
           var validMarcBibRecords = records.stream()
-            .filter(record -> {
-              var controlFieldValue = getControlFieldValue(record, TAG_004);
-              return isValidMarcHoldings(jobExecution, okapiParams, invalidMarcBibIds, record, controlFieldValue);
+            .filter(sourceRecord -> {
+              var controlFieldValue = getControlFieldValue(sourceRecord, TAG_004);
+              return isValidMarcHoldings(jobExecution, okapiParams, invalidMarcBibIds, sourceRecord, controlFieldValue);
             }).toList();
           log.info("filterMarcHoldingsBy004Field:: Total marc holdings records: {}, invalid marc bib ids: {}, "
                    + "valid marc bib records: {}",
@@ -210,44 +210,44 @@ public class MarcHoldingsVerifier {
   }
 
   private boolean isValidMarcHoldings(JobExecution jobExecution, ConnectionParams okapiParams,
-                                      List<String> invalidMarcBibIds, Record record, String controlFieldValue) {
+                                      List<String> invalidMarcBibIds, Record sourceRecord, String controlFieldValue) {
     if (isBlank(controlFieldValue) || invalidMarcBibIds.contains(controlFieldValue)) {
       // avoid populating error if there is already populated via 999ff-field error.
-      if (record.getErrorRecord() != null && record.getErrorRecord().getDescription().contains("999ff")) {
+      if (sourceRecord.getErrorRecord() != null && sourceRecord.getErrorRecord().getDescription().contains("999ff")) {
         return true;
       }
-      populateError(record, jobExecution, okapiParams);
+      populateError(sourceRecord, jobExecution, okapiParams);
       return false;
     }
     return true;
   }
 
-  private void populateError(Record record, JobExecution jobExecution, ConnectionParams okapiParams) {
-    var eventPayload = getDataImportPayload(record, jobExecution, okapiParams);
-    eventPayload.getContext().put(DataImportHeaders.RECORD_ID, record.getId());
+  private void populateError(Record sourceRecord, JobExecution jobExecution, ConnectionParams okapiParams) {
+    var eventPayload = getDataImportPayload(sourceRecord, jobExecution, okapiParams);
+    eventPayload.getContext().put(DataImportHeaders.RECORD_ID, sourceRecord.getId());
     var key = distributionKeyGenerator.next();
-    markMissing004Link(record, record.getRawRecord().getContent());
+    markMissing004Link(sourceRecord, sourceRecord.getRawRecord().getContent());
     var kafkaHeaders = KafkaHeaderUtils.kafkaHeadersFromMap(okapiParams.getHeaders());
-    kafkaHeaders.add(new KafkaHeaderImpl(DataImportHeaders.RECORD_ID, record.getId()));
+    kafkaHeaders.add(new KafkaHeaderImpl(DataImportHeaders.RECORD_ID, sourceRecord.getId()));
 
     EventHandlingUtil.sendEventToKafka(okapiParams.getTenantId(), Json.encode(eventPayload), DI_ERROR.value(),
         kafkaHeaders, kafkaConfig, key)
       .onFailure(th -> log.warn("populateError:: Error publishing DI_ERROR event for MARC Holdings record "
-                                + "with id {}", record.getId(), th));
+                                + "with id {}", sourceRecord.getId(), th));
   }
 
-  private DataImportEventPayload getDataImportPayload(Record record, JobExecution jobExecution,
+  private DataImportEventPayload getDataImportPayload(Record sourceRecord, JobExecution jobExecution,
                                                       ConnectionParams okapiParams) {
-    EntityType sourceRecordKey = RecordConversionUtil.getEntityType(record);
+    EntityType sourceRecordKey = RecordConversionUtil.getEntityType(sourceRecord);
     return new DataImportEventPayload()
       .withEventType(DI_ERROR.value())
       .withProfileSnapshot(jobExecution.getJobProfileSnapshotWrapper())
-      .withJobExecutionId(record.getSnapshotId())
+      .withJobExecutionId(sourceRecord.getSnapshotId())
       .withOkapiUrl(okapiParams.getConnectionUrl())
       .withTenant(okapiParams.getTenantId())
       .withToken(okapiParams.getToken())
       .withContext(new HashMap<>(Map.of(
-        sourceRecordKey.value(), Json.encode(record),
+        sourceRecordKey.value(), Json.encode(sourceRecord),
         DataImportContextKeys.ERROR, HOLDINGS_004_TAG_ERROR_MESSAGE)));
   }
 
@@ -258,7 +258,7 @@ public class MarcHoldingsVerifier {
     return new SourceStorageBatchClient(okapiUrl, tenantId, token);
   }
 
-  private static String getControlFieldValue(Record record, String tag) {
-    return MarcRecordEditor.getValueFromControlledField(new MarcRecordHolder(record), tag);
+  private static String getControlFieldValue(Record sourceRecord, String tag) {
+    return MarcRecordEditor.getValueFromControlledField(new MarcRecordHolder(sourceRecord), tag);
   }
 }
