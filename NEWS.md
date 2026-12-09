@@ -8,6 +8,7 @@
 ### Features
 
 ### Bug fixes
+* Fix "value is out of range for type integer" error in get_job_log_entries for invoices with large numeric vendor invoice numbers ([MODSOURMAN-1346](https://folio-org.atlassian.net/browse/MODSOURMAN-1346))
 * Data import log not sorted issues ([MODSOURMAN-1433](https://folio-org.atlassian.net/browse/MODSOURMAN-1433))
 * Import of MARC bib with 999 ff $s (only) completes without error ([MODSOURMAN-1447](https://folio-org.atlassian.net/browse/MODSOURMAN-1447))
 * Fix "invalid input syntax for type integer" error in get_job_log_entries for invoices with alphanumeric vendor invoice numbers ([MODSOURMAN-1346](https://folio-org.atlassian.net/browse/MODSOURMAN-1346))
