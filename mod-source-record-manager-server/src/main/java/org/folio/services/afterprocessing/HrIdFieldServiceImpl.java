@@ -1,14 +1,11 @@
 package org.folio.services.afterprocessing;
 
-import org.folio.rest.jaxrs.model.Record;
-import org.springframework.stereotype.Service;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 
 import java.util.List;
-
-import static org.apache.commons.lang3.StringUtils.isBlank;
-import static org.folio.services.afterprocessing.AdditionalFieldsUtil.addDataFieldToMarcRecord;
-import static org.folio.services.afterprocessing.AdditionalFieldsUtil.getControlFieldValue;
-import static org.folio.services.afterprocessing.AdditionalFieldsUtil.isFieldExist;
+import org.folio.dataimport.util.marc.MarcRecordEditor;
+import org.folio.rest.jaxrs.model.Record;
+import org.springframework.stereotype.Service;
 
 @Service
 public class HrIdFieldServiceImpl implements HrIdFieldService {
@@ -22,10 +19,13 @@ public class HrIdFieldServiceImpl implements HrIdFieldService {
   @Override
   public void move001valueTo035Field(List<Record> records) {
     records.stream().parallel().forEach(record -> {
-      String valueFrom001 = getControlFieldValue(record, TAG_001);
-      String valueFor035 = mergeFieldsFor035(getControlFieldValue(record, TAG_003), valueFrom001);
-      if (valueFrom001 != null && !isFieldExist(record, TAG_035, SUBFIELD_FOR_035, valueFor035)) {
-        addDataFieldToMarcRecord(record, TAG_035, INDICATOR_FOR_035, INDICATOR_FOR_035, SUBFIELD_FOR_035, valueFor035);
+      var holder = new MarcRecordHolder(record);
+      String valueFrom001 = MarcRecordEditor.getValueFromControlledField(holder, TAG_001);
+      String valueFor035 =
+        mergeFieldsFor035(MarcRecordEditor.getValueFromControlledField(holder, TAG_003), valueFrom001);
+      if (valueFrom001 != null && !MarcRecordEditor.isFieldExist(holder, TAG_035, SUBFIELD_FOR_035, valueFor035)) {
+        MarcRecordEditor.addDataFieldToMarcRecord(holder, TAG_035, INDICATOR_FOR_035, INDICATOR_FOR_035,
+          SUBFIELD_FOR_035, valueFor035);
       }
     });
   }
@@ -36,5 +36,4 @@ public class HrIdFieldServiceImpl implements HrIdFieldService {
     }
     return "(" + valueFrom003 + ")" + valueFrom001;
   }
-
 }

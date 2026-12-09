@@ -16,5 +16,4 @@ public class BibliographicCancelledLccnMappingRenamingMigration extends Cancelle
   public BibliographicCancelledLccnMappingRenamingMigration(MappingRuleService mappingRuleService) {
     super(MARC_BIB, ORDER, DESCRIPTION, MIGRATION_ID, mappingRuleService);
   }
-
 }

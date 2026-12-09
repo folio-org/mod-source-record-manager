@@ -1,36 +1,35 @@
 package org.folio.dao;
 
+import static java.lang.String.format;
+import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
+
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Tuple;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.folio.dao.util.PostgresClientFactory;
 import org.folio.processing.mapping.defaultmapper.processor.parameters.MappingParameters;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
-import java.util.Optional;
-import java.util.UUID;
-
-import static java.lang.String.format;
-import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
-
 @Log4j2
 @Repository
 @RequiredArgsConstructor
 public class MappingParamsSnapshotDaoImpl implements MappingParamsSnapshotDao {
 
-  private final PostgresClientFactory pgClientFactory;
-
   private static final String TABLE_NAME = "mapping_params_snapshots";
   private static final String SELECT_QUERY = "SELECT params FROM %s.%s WHERE job_execution_id = $1";
-  private static final String INSERT_SQL = "INSERT INTO %s.%s (job_execution_id, params, saved_timestamp) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING";
+  private static final String INSERT_SQL =
+    "INSERT INTO %s.%s (job_execution_id, params, saved_timestamp) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING";
   private static final String DELETE_BY_JOB_EXECUTION_ID_QUERY = "DELETE FROM %s.%s WHERE job_execution_id = $1";
   private static final String PARAMS_FIELD = "params";
+  private final PostgresClientFactory pgClientFactory;
 
   @Override
   public Future<Optional<MappingParameters>> getByJobExecutionId(String jobExecutionId, String tenantId) {
@@ -42,7 +41,8 @@ public class MappingParamsSnapshotDaoImpl implements MappingParamsSnapshotDao {
       if (resultSet.rowCount() == 0 || resultSet.iterator().next().getValue(PARAMS_FIELD) == null) {
         return Optional.empty();
       } else {
-        MappingParameters rules = resultSet.iterator().next().getJsonObject(PARAMS_FIELD).mapTo(MappingParameters.class);
+        MappingParameters rules =
+          resultSet.iterator().next().getJsonObject(PARAMS_FIELD).mapTo(MappingParameters.class);
         return Optional.of(rules);
       }
     });

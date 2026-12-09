@@ -21,5 +21,4 @@ public class AuthorityCancelledLccnMappingRenamingMigration extends CancelledLcc
   public UUID getMigrationId() {
     return MIGRATION_ID;
   }
-
 }

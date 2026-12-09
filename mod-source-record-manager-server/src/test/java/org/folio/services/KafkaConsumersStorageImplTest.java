@@ -1,32 +1,43 @@
 package org.folio.services;
 
-import io.vertx.ext.unit.junit.VertxUnitRunner;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_RAW_RECORDS_CHUNK_READ;
+
 import org.folio.kafka.KafkaConsumerWrapper;
 import org.folio.verticle.consumers.consumerstorage.KafkaConsumersStorage;
 import org.folio.verticle.consumers.consumerstorage.KafkaConsumersStorageImpl;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_RAW_RECORDS_CHUNK_READ;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
-@RunWith(VertxUnitRunner.class)
-public class KafkaConsumersStorageImplTest {
+class KafkaConsumersStorageImplTest {
 
-  private KafkaConsumersStorage kafkaConsumersStorage = new KafkaConsumersStorageImpl();
+  private final KafkaConsumersStorage kafkaConsumersStorage = new KafkaConsumersStorageImpl();
 
+  @DisplayName("should store consumer when it is added")
   @Test
-  public void shouldAddConsumer() {
-    kafkaConsumersStorage.addConsumer(DI_RAW_RECORDS_CHUNK_READ.value(), KafkaConsumerWrapper.<String, String>builder().build());
+  void shouldStoreConsumer_whenAdded() {
+    // when
+    addRawRecordsConsumer();
 
-    assertEquals(1, kafkaConsumersStorage.getConsumersList().size());
+    // then
+    assertThat(kafkaConsumersStorage.getConsumersList()).hasSize(1);
   }
 
+  @DisplayName("should return consumer when requested by event name")
   @Test
-  public void shouldGetConsumerByName() {
-    kafkaConsumersStorage.addConsumer(DI_RAW_RECORDS_CHUNK_READ.value(), KafkaConsumerWrapper.<String, String>builder().build());
+  void shouldReturnConsumer_whenRequestedByEventName() {
+    // given
+    addRawRecordsConsumer();
 
-    assertNotNull(kafkaConsumersStorage.getConsumersByEvent(DI_RAW_RECORDS_CHUNK_READ.value()));
+    // when
+    var consumers = kafkaConsumersStorage.getConsumersByEvent(DI_RAW_RECORDS_CHUNK_READ.value());
 
+    // then
+    assertThat(consumers).isNotNull();
+  }
+
+  private void addRawRecordsConsumer() {
+    kafkaConsumersStorage.addConsumer(DI_RAW_RECORDS_CHUNK_READ.value(),
+      KafkaConsumerWrapper.<String, String>builder().build());
   }
 }

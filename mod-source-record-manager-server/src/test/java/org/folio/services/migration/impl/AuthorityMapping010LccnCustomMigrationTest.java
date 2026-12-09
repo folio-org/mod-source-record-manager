@@ -1,74 +1,71 @@
 package org.folio.services.migration.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.folio.Record.RecordType.MARC_AUTHORITY;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
-import java.util.Optional;
-import org.folio.services.MappingRuleService;
-import org.junit.Assert;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.MockitoJUnitRunner;
 
-@RunWith(MockitoJUnitRunner.class)
-public class AuthorityMapping010LccnCustomMigrationTest {
+class AuthorityMapping010LccnCustomMigrationTest extends AbstractMappingRulesMigrationTest {
 
-  private static final String TENANT_ID = "test";
+  private static final String EXISTING_RULES = """
+    {"010":[{"entity":[{
+    "target":"identifiers.identifierTypeId","description":"Identifier Type for LCCN",
+    "subfield":["a","z"],"rules":[{"conditions":[{"type":
+    "set_identifier_type_id_by_name","parameter":{"name":"LCCN"}}]}]},{
+    "target":"identifiers.value","description":"Library of Congress Control Number",
+    "subfield":["a","z"],"rules":[{"conditions":[{"type":"trim"}]}]}]}]}
+    """;
+  private static final String EXPECTED_RULES = """
+    {"010":[{"entity":[{
+    "target":"identifiers.identifierTypeId","description":"Identifier Type for LCCN",
+    "subfield":["a"],"rules":[{"conditions":[{"type":"set_identifier_type_id_by_name",
+    "parameter":{"name":"LCCN"}}]}]},{
+    "target":"identifiers.value","description":"Library of Congress Control Number",
+    "subfield":["a"],"rules":[{"conditions":[{"type":"trim"}]}]},{
+    "target":"identifiers.identifierTypeId","description":"Identifier Type for Canceled LCCN",
+    "subfield":["z"],"rules":[{"conditions":[{"type":"set_identifier_type_id_by_name",
+    "parameter":{"name":"Canceled LCCN"}}]}]},{
+    "target":"identifiers.value","description":"Canceled Library of Congress Control Number",
+    "subfield":["z"],"rules":[{"conditions":[{"type":"trim"}]}]}]}]}
+    """;
 
-  private @Mock MappingRuleService mappingRuleService;
-  private @InjectMocks AuthorityMapping010LccnCustomMigration migration;
-  private @Captor ArgumentCaptor<String> rulesCaptor;
+  @InjectMocks
+  private AuthorityMapping010LccnCustomMigration migration;
 
+  @DisplayName("should split LCCN and canceled LCCN rules of field 010 when rules exist")
   @Test
-  public void shouldUpdateLccnAndCancelledLccnAuthorityRules() {
-    var existedRules = "{\"010\":[{\"entity\":[{" +
-      "\"target\":\"identifiers.identifierTypeId\",\"description\":\"Identifier Type for LCCN\"," +
-      "\"subfield\":[\"a\",\"z\"],\"rules\":[{\"conditions\":[{\"type\":" +
-      "\"set_identifier_type_id_by_name\",\"parameter\":{\"name\":\"LCCN\"}}]}]},{" +
-      "\"target\":\"identifiers.value\",\"description\":\"Library of Congress Control Number\"," +
-      "\"subfield\":[\"a\",\"z\"],\"rules\":[{\"conditions\":[{\"type\":\"trim\"}]}]}]}]}";
-    var expectedRules = "{\"010\":[{\"entity\":[{" +
-      "\"target\":\"identifiers.identifierTypeId\",\"description\":\"Identifier Type for LCCN\"," +
-      "\"subfield\":[\"a\"],\"rules\":[{\"conditions\":[{\"type\":\"set_identifier_type_id_by_name\"," +
-      "\"parameter\":{\"name\":\"LCCN\"}}]}]},{" +
-      "\"target\":\"identifiers.value\",\"description\":\"Library of Congress Control Number\"," +
-      "\"subfield\":[\"a\"],\"rules\":[{\"conditions\":[{\"type\":\"trim\"}]}]},{" +
-      "\"target\":\"identifiers.identifierTypeId\",\"description\":\"Identifier Type for Canceled LCCN\"," +
-      "\"subfield\":[\"z\"],\"rules\":[{\"conditions\":[{\"type\":\"set_identifier_type_id_by_name\"," +
-      "\"parameter\":{\"name\":\"Canceled LCCN\"}}]}]},{" +
-      "\"target\":\"identifiers.value\",\"description\":\"Canceled Library of Congress Control Number\"," +
-      "\"subfield\":[\"z\"],\"rules\":[{\"conditions\":[{\"type\":\"trim\"}]}]}]}]}";
-    when(mappingRuleService.get(eq(MARC_AUTHORITY), any())).thenReturn(Future.succeededFuture(
-      Optional.of(new JsonObject(existedRules))
-    ));
+  void shouldSplitLccnAndCanceledLccnRules_whenRulesExist() {
+    // given
+    givenExistingRules(MARC_AUTHORITY, new JsonObject(EXISTING_RULES));
+    givenInternalUpdateSucceeds(MARC_AUTHORITY);
 
-    when(mappingRuleService.internalUpdate(any(), eq(MARC_AUTHORITY), any())).thenReturn(Future.succeededFuture());
+    // when
+    var result = migration.migrate(TENANT_ID);
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService).internalUpdate(rulesCaptor.capture(), eq(MARC_AUTHORITY), eq(TENANT_ID));
-      Assert.assertTrue(ar.succeeded());
-      Assert.assertEquals(expectedRules, rulesCaptor.getValue());
-    });
+    // then
+    assertThat(result.succeeded()).isTrue();
+    assertThat(new JsonObject(captureInternallyUpdatedRules(MARC_AUTHORITY))).isEqualTo(new JsonObject(EXPECTED_RULES));
   }
 
+  @DisplayName("should not update rules when no mapping rules exist")
   @Test
-  public void shouldDoNothingIfNoRulesExist() {
-    when(mappingRuleService.get(eq(MARC_AUTHORITY), any())).thenReturn(Future.succeededFuture(Optional.empty()));
+  void shouldNotUpdateRules_whenNoRulesExist() {
+    // given
+    givenNoRules(MARC_AUTHORITY);
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService, never()).update(any(), any(), any());
-      verify(mappingRuleService, never()).internalUpdate(any(), any(), any());
-      Assert.assertTrue(ar.succeeded());
-    });
+    // when
+    var result = migration.migrate(TENANT_ID);
+
+    // then
+    assertThat(result.succeeded()).isTrue();
+    verify(mappingRuleService, never()).update(any(), any(), any());
+    verify(mappingRuleService, never()).internalUpdate(any(), any(), any());
+    verify(mappingRuleService, never()).internalUpdate(any(), any(), any());
   }
 }

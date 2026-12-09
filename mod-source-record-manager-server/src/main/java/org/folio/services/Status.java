@@ -17,7 +17,7 @@ public enum Status {
   DISCARDED(JobExecution.UiStatus.DISCARDED.value()),
   CANCELLED(JobExecution.UiStatus.CANCELLED.value());
 
-  private String uiStatus;
+  private final String uiStatus;
 
   Status(String uiStatus) {
     this.uiStatus = uiStatus;
@@ -26,5 +26,4 @@ public enum Status {
   public String getUiStatus() {
     return uiStatus;
   }
-
 }

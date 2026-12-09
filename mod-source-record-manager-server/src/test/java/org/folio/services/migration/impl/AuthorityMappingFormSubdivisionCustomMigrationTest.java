@@ -1,52 +1,34 @@
 package org.folio.services.migration.impl;
 
 import static org.folio.Record.RecordType.MARC_AUTHORITY;
-import static org.folio.TestUtil.readFileFromPath;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-import java.io.IOException;
-import java.util.Optional;
-import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
-import org.folio.services.MappingRuleService;
-import org.junit.Assert;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
+import java.io.IOException;
+import org.folio.dataimport.testsupport.io.TestResources;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.MockitoJUnitRunner;
 
-@RunWith(MockitoJUnitRunner.class)
-public class AuthorityMappingFormSubdivisionCustomMigrationTest {
+class AuthorityMappingFormSubdivisionCustomMigrationTest extends AbstractMappingRulesMigrationTest {
 
-  private static final String TENANT_ID = "test";
   private static final String PATH = "src/test/resources/org/folio/mapping/formSubdivision/";
 
-  private @Mock MappingRuleService mappingRuleService;
-  private @InjectMocks AuthorityMappingFormSubdivisionCustomMigration migration;
-  private @Captor ArgumentCaptor<String> rulesCaptor;
+  @InjectMocks
+  private AuthorityMappingFormSubdivisionCustomMigration migration;
 
+  @DisplayName("should add form subdivision fields to existing MARC authority rules")
   @Test
-  public void shouldAddFormSubdivisionFieldsToMarcAuthorityRules() throws IOException {
-    var existedJson = readFileFromPath(PATH + "rulesAuthorityFormSubdivisionExisted.json");
-    var expectedJson = readFileFromPath(PATH + "rulesAuthorityFormSubdivisionExpected.json");
-    var expectedRules = new JsonObject(expectedJson).encode();
+  void shouldAddFormSubdivisionFields_whenAuthorityRulesExist() throws IOException {
+    // given
+    var existingRules = TestResources.readString(PATH + "rulesAuthorityFormSubdivisionExisted.json");
+    givenExistingRules(MARC_AUTHORITY, new JsonObject(existingRules));
+    givenInternalUpdateSucceeds(MARC_AUTHORITY);
+    var expectedRules = readEncodedRules(PATH + "rulesAuthorityFormSubdivisionExpected.json");
 
-    when(mappingRuleService.get(MARC_AUTHORITY, TENANT_ID))
-      .thenReturn(Future.succeededFuture(Optional.of(new JsonObject(existedJson))));
-    when(mappingRuleService.internalUpdate(anyString(), eq(MARC_AUTHORITY), eq(TENANT_ID)))
-      .thenReturn(Future.succeededFuture());
+    // when
+    var result = migration.migrate(TENANT_ID);
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService).internalUpdate(rulesCaptor.capture(), eq(MARC_AUTHORITY), eq(TENANT_ID));
-      Assert.assertTrue(ar.succeeded());
-      Assert.assertEquals(expectedRules, rulesCaptor.getValue());
-    });
+    // then
+    assertRulesUpdated(result, MARC_AUTHORITY, expectedRules);
   }
 }
-

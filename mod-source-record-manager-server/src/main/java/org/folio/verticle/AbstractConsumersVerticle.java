@@ -1,8 +1,13 @@
 package org.folio.verticle;
 
+import static org.folio.services.util.EventHandlingUtil.constructModuleName;
+
 import io.vertx.core.AbstractVerticle;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import org.folio.kafka.AsyncRecordHandler;
 import org.folio.kafka.BackPressureGauge;
 import org.folio.kafka.GlobalLoadSensor;
@@ -16,14 +21,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
-
-import static org.folio.services.util.EventHandlingUtil.constructModuleName;
-
+@SuppressWarnings("java:S6813")
 public abstract class AbstractConsumersVerticle<K, V> extends AbstractVerticle {
-  private static final GlobalLoadSensor globalLoadSensor = new GlobalLoadSensor();
+
+  private static final GlobalLoadSensor GLOBAL_LOAD_SENSOR = new GlobalLoadSensor();
 
   @Autowired
   @Qualifier("newKafkaConfig")
@@ -45,28 +46,7 @@ public abstract class AbstractConsumersVerticle<K, V> extends AbstractVerticle {
       .consumerValueDeserializerClass(getDeserializerClass())
       .build();
 
-    getEvents().forEach(event -> {
-      SubscriptionDefinition subscriptionDefinition = KafkaTopicNameHelper
-        .createSubscriptionDefinition(kafkaConfigWithDeserializer.getEnvId(),
-          KafkaTopicNameHelper.getDefaultNameSpace(),
-          event);
-      KafkaConsumerWrapper<K, V> consumerWrapper = KafkaConsumerWrapper.<K, V>builder()
-        .context(context)
-        .vertx(vertx)
-        .kafkaConfig(kafkaConfigWithDeserializer)
-        .loadLimit(loadLimit)
-        .globalLoadSensor(globalLoadSensor)
-        .addToGlobalLoad(shouldAddToGlobalLoad())
-        .subscriptionDefinition(subscriptionDefinition)
-        .processRecordErrorHandler(getErrorHandler())
-        .backPressureGauge(getBackPressureGauge())
-        .groupInstanceId(getClass().getSimpleName() + "-" + UUID.randomUUID())
-        .build();
-      kafkaConsumersStorage.addConsumer(event, consumerWrapper);
-
-      futures.add(consumerWrapper.start(getHandler(),
-        constructModuleName() + "_" + getClass().getSimpleName()));
-    });
+    getEvents().forEach(event -> futures.add(startConsumer(event, kafkaConfigWithDeserializer)));
 
     Future.all(futures).onComplete(ar -> startPromise.complete());
   }
@@ -85,7 +65,7 @@ public abstract class AbstractConsumersVerticle<K, V> extends AbstractVerticle {
   public abstract AsyncRecordHandler<K, V> getHandler();
 
   /**
-   * Include messages from this consumer to mutate global load counts
+   * Include messages from this consumer to mutate global load counts.
    */
   public Boolean shouldAddToGlobalLoad() {
     return true;
@@ -109,13 +89,35 @@ public abstract class AbstractConsumersVerticle<K, V> extends AbstractVerticle {
    * @return back pressure gauge implementation
    */
   public BackPressureGauge<Integer, Integer, Integer> getBackPressureGauge() {
-    return (g, l, t) -> (l > 0 && l > t) || (g > globalLoadLimit);
+    return (g, l, t) -> l > 0 && l > t || g > globalLoadLimit;
   }
 
   /**
-   * Set a custom deserializer class for this kafka consumer
+   * Set a custom deserializer class for this kafka consumer.
    */
   public String getDeserializerClass() {
     return null;
+  }
+
+  private Future<Void> startConsumer(String event, KafkaConfig config) {
+    SubscriptionDefinition subscriptionDefinition = KafkaTopicNameHelper
+      .createSubscriptionDefinition(config.getEnvId(),
+        KafkaTopicNameHelper.getDefaultNameSpace(),
+        event);
+    KafkaConsumerWrapper<K, V> consumerWrapper = KafkaConsumerWrapper.<K, V>builder()
+      .context(context)
+      .vertx(vertx)
+      .kafkaConfig(config)
+      .loadLimit(loadLimit)
+      .globalLoadSensor(GLOBAL_LOAD_SENSOR)
+      .addToGlobalLoad(shouldAddToGlobalLoad())
+      .subscriptionDefinition(subscriptionDefinition)
+      .processRecordErrorHandler(getErrorHandler())
+      .backPressureGauge(getBackPressureGauge())
+      .groupInstanceId(getClass().getSimpleName() + "-" + UUID.randomUUID())
+      .build();
+    kafkaConsumersStorage.addConsumer(event, consumerWrapper);
+
+    return consumerWrapper.start(getHandler(), constructModuleName() + "_" + getClass().getSimpleName());
   }
 }

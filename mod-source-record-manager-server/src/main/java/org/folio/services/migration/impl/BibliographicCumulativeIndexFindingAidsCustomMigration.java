@@ -7,7 +7,7 @@ import org.folio.services.MappingRuleService;
 import org.springframework.stereotype.Component;
 
 @Component
-public class BibliographicCumulativeIndexFindingAidsCustomMigration extends BaseMappingRulesMigration{
+public class BibliographicCumulativeIndexFindingAidsCustomMigration extends BaseMappingRulesMigration {
 
   private static final String DESCRIPTION = "MARC Bib mapping rules: "
                                             + "update 'Cumulative Index / Finding Aids notes' rule";

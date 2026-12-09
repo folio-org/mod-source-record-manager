@@ -11,19 +11,16 @@ import org.folio.services.migration.CustomMigration;
 
 public abstract class BaseMappingRulesMigration implements CustomMigration {
 
+  protected static final JsonArray EMPTY_RULES = new JsonArray();
   private static final String TARGET = "target";
   private static final String FIELD_DESCRIPTION = "description";
   private static final String SUBFIELD = "subfield";
   private static final String RULES = "rules";
-
-  protected static final JsonArray EMPTY_RULES = new JsonArray();
-
+  protected final MappingRuleService mappingRuleService;
   private final Record.RecordType recordType;
   private final int order;
   private final String description;
   private final UUID migrationId;
-
-  protected final MappingRuleService mappingRuleService;
 
   protected BaseMappingRulesMigration(Record.RecordType recordType, int order, String description,
                                       UUID migrationId, MappingRuleService mappingRuleService) {
@@ -48,6 +45,11 @@ public abstract class BaseMappingRulesMigration implements CustomMigration {
   }
 
   @Override
+  public UUID getMigrationId() {
+    return migrationId;
+  }
+
+  @Override
   public int getOrder() {
     return order;
   }
@@ -55,11 +57,6 @@ public abstract class BaseMappingRulesMigration implements CustomMigration {
   @Override
   public Record.RecordType getRecordType() {
     return recordType;
-  }
-
-  @Override
-  public UUID getMigrationId() {
-    return migrationId;
   }
 
   @Override

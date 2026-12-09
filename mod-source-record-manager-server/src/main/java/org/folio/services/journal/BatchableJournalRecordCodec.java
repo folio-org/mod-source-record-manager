@@ -2,13 +2,14 @@ package org.folio.services.journal;
 
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.eventbus.MessageCodec;
-
 import java.util.Collection;
 
 /**
- * Codec that won't cause any serialization
+ * Codec that won't cause any serialization.
  */
-public class BatchableJournalRecordCodec implements MessageCodec<Collection<BatchableJournalRecord>, Collection<BatchableJournalRecord>> {
+public class BatchableJournalRecordCodec
+  implements MessageCodec<Collection<BatchableJournalRecord>, Collection<BatchableJournalRecord>> {
+
   @Override
   public void encodeToWire(Buffer buffer, Collection<BatchableJournalRecord> journalRecords) {
     throw new UnsupportedOperationException(journalRecords.toString());

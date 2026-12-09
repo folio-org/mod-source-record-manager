@@ -1,5 +1,7 @@
 package org.folio.verticle.consumers.errorhandlers.payloadbuilders;
 
+import static org.folio.rest.jaxrs.model.Record.RecordType.MARC_BIB;
+
 import io.vertx.core.Future;
 import org.folio.DataImportEventPayload;
 import org.folio.dataimport.util.ConnectionParams;
@@ -9,8 +11,6 @@ import org.folio.services.entity.MappingRuleCacheKey;
 import org.folio.verticle.consumers.util.DiErrorBuilderUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import static org.folio.rest.jaxrs.model.Record.RecordType.MARC_BIB;
 
 @Component
 public class MarcBibDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
@@ -35,10 +35,12 @@ public class MarcBibDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
 
     return mappingRuleCache.get(new MappingRuleCacheKey(okapiParams.getTenantId(), record.getRecordType()))
       .compose(rulesOptional -> {
-        DataImportEventPayload diErrorPayload = DiErrorBuilderUtil.prepareDiErrorEventPayload(throwable, okapiParams, jobExecutionId, record);
+        DataImportEventPayload diErrorPayload =
+          DiErrorBuilderUtil.prepareDiErrorEventPayload(throwable, okapiParams, jobExecutionId, record);
         if (rulesOptional.isPresent()) {
           String recordContent = DiErrorBuilderUtil.getReducedRecordContentOnlyWithTitle(rulesOptional.get(), record);
-          return Future.succeededFuture(DiErrorBuilderUtil.makeLightweightPayload(record, recordContent, diErrorPayload));
+          return Future.succeededFuture(
+            DiErrorBuilderUtil.makeLightweightPayload(record, recordContent, diErrorPayload));
         }
         return Future.succeededFuture(DiErrorBuilderUtil.makeLightweightPayload(record, null, diErrorPayload));
       });

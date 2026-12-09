@@ -12,11 +12,10 @@ public interface EventProcessedService {
    * If events has not yet processed - future with Constraint violation exception will be returned.
    *
    * @param handlerId id of handler
-   * @param eventId id of event
-   * @param tenantId id of tenant
+   * @param eventId   id of event
+   * @param tenantId  id of tenant
    * @return successful future if event has not been processed, or failed future otherwise
    */
 
   Future<RowSet<Row>> collectData(String handlerId, String eventId, String tenantId);
-
 }

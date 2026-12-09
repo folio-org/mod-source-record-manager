@@ -1,13 +1,24 @@
 package org.folio.verticle.consumers.errorhandlers.payloadbuilders;
 
+import static org.folio.ActionProfile.FolioRecord.INVOICE;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_INVOICE_CREATED;
+import static org.folio.rest.jaxrs.model.EntityType.EDIFACT_INVOICE;
+import static org.folio.rest.jaxrs.model.ProfileType.MAPPING_PROFILE;
+import static org.folio.rest.jaxrs.model.Record.RecordType.EDIFACT;
+import static org.folio.services.journal.InvoiceUtil.INVOICE_LINES_KEY;
+
 import com.google.common.collect.Lists;
 import io.vertx.core.Future;
 import io.vertx.core.json.Json;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import java.util.HashMap;
+import java.util.Objects;
 import lombok.SneakyThrows;
 import org.folio.DataImportEventPayload;
 import org.folio.dataimport.util.ConnectionParams;
+import org.folio.dataimport.util.DataImportContextKeys;
 import org.folio.processing.mapping.MappingManager;
 import org.folio.processing.mapping.mapper.MappingContext;
 import org.folio.processing.mapping.mapper.reader.record.edifact.EdifactReaderFactory;
@@ -21,20 +32,8 @@ import org.folio.rest.jaxrs.model.ProfileSnapshotWrapper;
 import org.folio.rest.jaxrs.model.Record;
 import org.folio.services.JobExecutionService;
 import org.folio.services.util.RecordConversionUtil;
-import org.folio.verticle.consumers.errorhandlers.RawMarcChunksErrorHandler;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import java.util.HashMap;
-import java.util.Objects;
-
-import static org.folio.ActionProfile.FolioRecord.INVOICE;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_INVOICE_CREATED;
-import static org.folio.rest.jaxrs.model.EntityType.EDIFACT_INVOICE;
-import static org.folio.rest.jaxrs.model.ProfileType.MAPPING_PROFILE;
-import static org.folio.rest.jaxrs.model.Record.RecordType.EDIFACT;
-import static org.folio.services.journal.InvoiceUtil.INVOICE_LINES_KEY;
 
 @Component
 public class EdifactDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
@@ -74,14 +73,38 @@ public class EdifactDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
     return jobExecutionService.getJobExecutionById(jobExecutionId, okapiParams.getTenantId())
       .compose(jobExecutionOptional -> {
         if (jobExecutionOptional.isPresent()) {
-          DataImportEventPayload diErrorPayload = prepareEventPayloadForMapping(throwable, okapiParams, record, jobExecutionOptional.get());
+          DataImportEventPayload diErrorPayload =
+            prepareEventPayloadForMapping(throwable, okapiParams, record, jobExecutionOptional.get());
 
           DataImportEventPayload payloadWithInvoiceDetails = mapPayloadWithPopulatingInvoiceDetails(diErrorPayload);
           return Future.succeededFuture(makeLightweightPayload(record, payloadWithInvoiceDetails));
         }
-        DataImportEventPayload diErrorPayload = prepareDiErrorEventPayload(throwable, okapiParams, record, jobExecutionId);
+        DataImportEventPayload diErrorPayload =
+          prepareDiErrorEventPayload(throwable, okapiParams, record, jobExecutionId);
         return Future.succeededFuture(makeLightweightPayload(record, diErrorPayload));
       });
+  }
+
+  @SneakyThrows
+  public DataImportEventPayload mapPayloadWithPopulatingInvoiceDetails(DataImportEventPayload dataImportEventPayload) {
+    String edifactRecordAsString = dataImportEventPayload.getContext().get(EDIFACT_INVOICE.value());
+    Record edifactRecord = Json.decodeValue(edifactRecordAsString, Record.class);
+    if (Objects.nonNull(edifactRecord.getParsedRecord())) {
+      DataImportEventPayload mappedPayload = MappingManager.map(dataImportEventPayload, new MappingContext());
+      mappedPayload.setEventType(DI_ERROR.value());
+
+      JsonObject mappingResult = new JsonObject(mappedPayload.getContext().get(INVOICE.value()));
+      JsonObject invoiceJson = mappingResult.getJsonObject(INVOICE_FIELD);
+      JsonObject invoiceLineCollection =
+        new JsonObject().put(INVOICE_LINES_FIELD, new JsonArray(invoiceJson.remove(INVOICE_LINES_FIELD).toString()));
+      mappedPayload.getContext().put(INVOICE_LINES_KEY, Json.encode(invoiceLineCollection));
+      mappedPayload.getContext().put(INVOICE.value(), invoiceJson.encode());
+
+      return mappedPayload;
+    } else {
+      dataImportEventPayload.setEventType(DI_ERROR.value());
+      return dataImportEventPayload;
+    }
   }
 
   private DataImportEventPayload prepareDiErrorEventPayload(Throwable throwable,
@@ -100,7 +123,8 @@ public class EdifactDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
     ProfileSnapshotWrapper profileSnapshot = jobExecution.getJobProfileSnapshotWrapper();
 
     HashMap<String, String> context = getPayloadContext(throwable, record);
-    DataImportEventPayload eventPayload = prepareEventPayload(DI_INVOICE_CREATED, okapiParams, jobExecution.getId(), context);
+    DataImportEventPayload eventPayload =
+      prepareEventPayload(DI_INVOICE_CREATED, okapiParams, jobExecution.getId(), context);
     eventPayload.setProfileSnapshot(profileSnapshot);
     eventPayload.getEventsChain().add(eventPayload.getEventType());
     while (MAPPING_PROFILE != profileSnapshot.getContentType()) {
@@ -111,7 +135,8 @@ public class EdifactDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
     return eventPayload;
   }
 
-  private DataImportEventPayload prepareEventPayload(DataImportEventTypes eventType, ConnectionParams okapiParams, String jobExecutionId, HashMap<String, String> context) {
+  private DataImportEventPayload prepareEventPayload(DataImportEventTypes eventType, ConnectionParams okapiParams,
+                                                     String jobExecutionId, HashMap<String, String> context) {
     return new DataImportEventPayload()
       .withEventType(eventType.value())
       .withJobExecutionId(jobExecutionId)
@@ -124,30 +149,9 @@ public class EdifactDiErrorPayloadBuilder implements DiErrorPayloadBuilder {
 
   private HashMap<String, String> getPayloadContext(Throwable throwable, Record record) {
     HashMap<String, String> context = new HashMap<>();
-    context.put(RawMarcChunksErrorHandler.ERROR_KEY, throwable.getMessage());
+    context.put(DataImportContextKeys.ERROR, throwable.getMessage());
     context.put(RecordConversionUtil.getEntityType(record).value(), Json.encode(record));
     return context;
-  }
-
-  @SneakyThrows
-  public DataImportEventPayload mapPayloadWithPopulatingInvoiceDetails(DataImportEventPayload dataImportEventPayload) {
-    String edifactRecordAsString = dataImportEventPayload.getContext().get(EDIFACT_INVOICE.value());
-    Record edifactRecord = Json.decodeValue(edifactRecordAsString, Record.class);
-    if(Objects.nonNull(edifactRecord.getParsedRecord())) {
-      DataImportEventPayload mappedPayload = MappingManager.map(dataImportEventPayload, new MappingContext());
-      mappedPayload.setEventType(DI_ERROR.value());
-
-      JsonObject mappingResult = new JsonObject(mappedPayload.getContext().get(INVOICE.value()));
-      JsonObject invoiceJson = mappingResult.getJsonObject(INVOICE_FIELD);
-      JsonObject invoiceLineCollection = new JsonObject().put(INVOICE_LINES_FIELD, new JsonArray(invoiceJson.remove(INVOICE_LINES_FIELD).toString()));
-      mappedPayload.getContext().put(INVOICE_LINES_KEY, Json.encode(invoiceLineCollection));
-      mappedPayload.getContext().put(INVOICE.value(), invoiceJson.encode());
-
-      return mappedPayload;
-    } else {
-      dataImportEventPayload.setEventType(DI_ERROR.value());
-      return dataImportEventPayload;
-    }
   }
 
   private DataImportEventPayload makeLightweightPayload(Record record, DataImportEventPayload payload) {

@@ -16,10 +16,22 @@ public class AuthorityRestoreAllRulesCustomMigration implements CustomMigration 
   private static final UUID MIGRATION_ID = UUID.fromString("5f798252-d4b2-453d-8261-147fd5a3ec83");
   private static final String DESCRIPTION = "Authority mapping rules: restore all rules to default";
 
-  private final  MappingRuleService mappingRuleService;
+  private final MappingRuleService mappingRuleService;
 
   public AuthorityRestoreAllRulesCustomMigration(MappingRuleService mappingRuleService) {
     this.mappingRuleService = mappingRuleService;
+  }
+
+  @Override
+  public Future<Void> migrate(String tenantId) {
+    return mappingRuleService.restore(Record.RecordType.MARC_AUTHORITY, tenantId)
+      .compose(rules -> Future.succeededFuture())
+      .mapEmpty();
+  }
+
+  @Override
+  public UUID getMigrationId() {
+    return MIGRATION_ID;
   }
 
   @Override
@@ -35,17 +47,5 @@ public class AuthorityRestoreAllRulesCustomMigration implements CustomMigration 
   @Override
   public String getDescription() {
     return DESCRIPTION;
-  }
-
-  @Override
-  public Future<Void> migrate(String tenantId) {
-    return mappingRuleService.restore(Record.RecordType.MARC_AUTHORITY, tenantId)
-      .compose(rules -> Future.succeededFuture())
-      .mapEmpty();
-  }
-
-  @Override
-  public UUID getMigrationId() {
-    return MIGRATION_ID;
   }
 }

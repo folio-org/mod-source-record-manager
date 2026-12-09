@@ -2,7 +2,7 @@ package org.folio.services;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
-import static org.junit.Assert.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -10,98 +10,106 @@ import io.vertx.core.Future;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.folio.LinkingRuleDto;
 import org.folio.processing.mapping.defaultmapper.processor.parameters.MappingParameters;
 import org.folio.rest.jaxrs.model.ParsedRecord;
 import org.folio.rest.jaxrs.model.Record;
 import org.folio.services.afterprocessing.FieldModificationServiceImpl;
 import org.folio.services.mappers.processor.MappingParametersProvider;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.junit.MockitoJUnitRunner;
+import org.mockito.junit.jupiter.MockitoExtension;
 
-@RunWith(MockitoJUnitRunner.class)
-public class FieldModificationServiceTest {
+@ExtendWith(MockitoExtension.class)
+class FieldModificationServiceTest {
 
-  private static final String PARSED_CONTENT = "{\"leader\":\"00115nam  22000731a 4500\"," +
-    "\"fields\":[{\"001\":\"ybp7406411\"}," +
-    "{\"500\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],\"ind1\":\" \",\"ind2\":\" \"}}," +
-    "{\"501\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"keep\"}],\"ind1\":\" \",\"ind2\":\" \"}}," +
-    "{\"507\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],\"ind1\":\" \",\"ind2\":\" \"}}]}";
+  private static final String PARSED_CONTENT = "{\"leader\":\"00115nam  22000731a 4500\","
+                                               + "\"fields\":[{\"001\":\"ybp7406411\"},"
+                                               + "{\"500\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],"
+                                               + "\"ind1\":\" \",\"ind2\":\" \"}},"
+                                               + "{\"501\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"keep\"}],"
+                                               + "\"ind1\":\" \",\"ind2\":\" \"}},"
+                                               + "{\"507\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],"
+                                               + "\"ind1\":\" \",\"ind2\":\" \"}}]}";
+
+  private static final String EXPECTED_BIB_CONTENT =
+    "{\"leader\":\"00118nam  22000731a 4500\","
+    + "\"fields\":[{\"001\":\"ybp7406411\"},"
+    + "{\"500\":{\"subfields\":[{\"a\":\"data\"}],\"ind1\":\" \",\"ind2\":\" \"}},"
+    + "{\"501\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"keep\"}],\"ind1\":\" \","
+    + "\"ind2\":\" \"}},"
+    + "{\"507\":{\"subfields\":[{\"a\":\"data\"}],\"ind1\":\" \",\"ind2\":\" \"}}]}";
+  private static final String EXPECTED_AUTHORITY_CONTENT =
+    "{\"leader\":\"00115nam  22000731a 4500\","
+    + "\"fields\":[{\"001\":\"ybp7406411\"},"
+    + "{\"500\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],\"ind1\":\" \","
+    + "\"ind2\":\" \"}},"
+    + "{\"501\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"keep\"}],\"ind1\":\" \","
+    + "\"ind2\":\" \"}},"
+    + "{\"507\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],\"ind1\":\" \","
+    + "\"ind2\":\" \"}}]}";
 
   @Mock
   private MappingParametersProvider mappingParametersProvider;
   @InjectMocks
   private FieldModificationServiceImpl fieldModificationService;
 
-  @Test
-  public void shouldRemoveSubfield9FromNotControlledBibFields() {
+  @DisplayName("should remove $9 subfields from not controlled fields of bib records only")
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("recordTypesWithExpectedContent")
+  void shouldRemoveSubfield9OnlyFromBib_whenLinkingRulesExist(Record.RecordType recordType,
+                                                              String expectedParsedContent) {
     // given
-    when(mappingParametersProvider.get(any(), any()))
-      .thenReturn(Future.succeededFuture(new MappingParameters().withLinkingRules(linkingRules("500", "507"))));
+    givenMappingParameters(new MappingParameters().withLinkingRules(linkingRules("500", "507")));
+    var initialRecord = record(recordType);
 
-    var expectedParsedContent = "{\"leader\":\"00118nam  22000731a 4500\"," +
-      "\"fields\":[{\"001\":\"ybp7406411\"}," +
-      "{\"500\":{\"subfields\":[{\"a\":\"data\"}],\"ind1\":\" \",\"ind2\":\" \"}}," +
-      "{\"501\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"keep\"}],\"ind1\":\" \",\"ind2\":\" \"}}," +
-      "{\"507\":{\"subfields\":[{\"a\":\"data\"}],\"ind1\":\" \",\"ind2\":\" \"}}]}";
-    var initialRecord = record(Record.RecordType.MARC_BIB);
-
+    // when
     var actualRecord = fieldModificationService.remove9Subfields(null, singletonList(initialRecord), null)
       .result().getFirst();
 
-    assertEquals(expectedParsedContent, actualRecord.getParsedRecord().getContent());
+    // then
+    assertThat(actualRecord.getParsedRecord().getContent()).isEqualTo(expectedParsedContent);
   }
 
-  @Test
-  public void shouldNotRemoveSubfield9FromNotBib() {
+  @DisplayName("should fail when there are no linking rules")
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("parametersWithoutLinkingRules")
+  void shouldFail_whenNoLinkingRules(MappingParameters mappingParameters) {
     // given
-    when(mappingParametersProvider.get(any(), any()))
-      .thenReturn(Future.succeededFuture(new MappingParameters().withLinkingRules(linkingRules("500", "507"))));
-
-    var expectedParsedContent = "{\"leader\":\"00115nam  22000731a 4500\"," +
-      "\"fields\":[{\"001\":\"ybp7406411\"}," +
-      "{\"500\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],\"ind1\":\" \",\"ind2\":\" \"}}," +
-      "{\"501\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"keep\"}],\"ind1\":\" \",\"ind2\":\" \"}}," +
-      "{\"507\":{\"subfields\":[{\"a\":\"data\"},{\"9\":\"remove\"}],\"ind1\":\" \",\"ind2\":\" \"}}]}";
+    givenMappingParameters(mappingParameters);
     var initialRecord = record(Record.RecordType.MARC_AUTHORITY);
 
-    var actualRecord = fieldModificationService.remove9Subfields(null, singletonList(initialRecord), null)
-      .result().getFirst();
-
-    assertEquals(expectedParsedContent, actualRecord.getParsedRecord().getContent());
-  }
-
-  @Test
-  public void shouldFailOnMissingLinkingRules() {
-    // given
-    when(mappingParametersProvider.get(any(), any()))
-      .thenReturn(Future.succeededFuture(new MappingParameters()));
-
-    var initialRecord = record(Record.RecordType.MARC_AUTHORITY);
-
+    // when
     var result = fieldModificationService.remove9Subfields(null, singletonList(initialRecord), null)
       .cause();
 
-    assertEquals(IllegalStateException.class, result.getClass());
-    assertEquals("Can't remove $9 subfields without linking rules.", result.getMessage());
+    // then
+    assertThat(result)
+      .isExactlyInstanceOf(IllegalStateException.class)
+      .hasMessage("Can't remove $9 subfields without linking rules.");
   }
 
-  @Test
-  public void shouldFailOnEmptyLinkingRules() {
-    // given
-    when(mappingParametersProvider.get(any(), any()))
-      .thenReturn(Future.succeededFuture(new MappingParameters().withLinkingRules(emptyList())));
+  private static Stream<Arguments> recordTypesWithExpectedContent() {
+    return Stream.of(
+      Arguments.of(Record.RecordType.MARC_BIB, EXPECTED_BIB_CONTENT),
+      Arguments.of(Record.RecordType.MARC_AUTHORITY, EXPECTED_AUTHORITY_CONTENT));
+  }
 
-    var initialRecord = record(Record.RecordType.MARC_AUTHORITY);
+  private static Stream<Named<MappingParameters>> parametersWithoutLinkingRules() {
+    return Stream.of(
+      Named.of("linking rules are missing", new MappingParameters()),
+      Named.of("linking rules are empty", new MappingParameters().withLinkingRules(emptyList())));
+  }
 
-    var result = fieldModificationService.remove9Subfields(null, singletonList(initialRecord), null)
-      .cause();
-
-    assertEquals(IllegalStateException.class, result.getClass());
-    assertEquals("Can't remove $9 subfields without linking rules.", result.getMessage());
+  private void givenMappingParameters(MappingParameters mappingParameters) {
+    when(mappingParametersProvider.get(any(), any())).thenReturn(Future.succeededFuture(mappingParameters));
   }
 
   private Record record(Record.RecordType recordType) {

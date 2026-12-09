@@ -1,16 +1,15 @@
 package org.folio.dao;
 
 import io.vertx.core.Future;
+import java.util.Optional;
 import org.folio.processing.mapping.defaultmapper.processor.parameters.MappingParameters;
 
-import java.util.Optional;
-
 /**
- * Mapping parameters snapshot DAO
+ * Mapping parameters snapshot DAO.
  */
 public interface MappingParamsSnapshotDao {
   /**
-   * Returns mapping parameters 3for given JobExecution
+   * Returns mapping parameters 3for given JobExecution.
    *
    * @param jobExecutionId JobExecution id
    * @param tenantId       tenant id
@@ -19,7 +18,7 @@ public interface MappingParamsSnapshotDao {
   Future<Optional<MappingParameters>> getByJobExecutionId(String jobExecutionId, String tenantId);
 
   /**
-   * Saves mapping parameters snapshot
+   * Saves mapping parameters snapshot.
    *
    * @param params         mapping parameters snapshot
    * @param jobExecutionId JobExecution id
@@ -29,7 +28,7 @@ public interface MappingParamsSnapshotDao {
   Future<String> save(MappingParameters params, String jobExecutionId, String tenantId);
 
   /**
-   * Deletes mapping parameters snapshot
+   * Deletes mapping parameters snapshot.
    *
    * @param jobExecutionId JobExecution id
    * @param tenantId       tenant id

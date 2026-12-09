@@ -17,5 +17,4 @@ public abstract class CancelledLccnMappingRenamingMigration extends BaseMappingR
   protected String updateRules(JsonObject rules) {
     return rules.encode().replace("Cancelled LCCN", "Canceled LCCN");
   }
-
 }

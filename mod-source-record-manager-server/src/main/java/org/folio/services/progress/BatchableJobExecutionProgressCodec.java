@@ -7,7 +7,8 @@ import io.vertx.core.eventbus.MessageCodec;
  * Codec that won't cause any serialization/deserialization. It should only be used locally, exception will be thrown if
  * message need to be sent over the wire for a clustered event bus.
  */
-public class BatchableJobExecutionProgressCodec implements MessageCodec<BatchableJobExecutionProgress, BatchableJobExecutionProgress> {
+public class BatchableJobExecutionProgressCodec
+  implements MessageCodec<BatchableJobExecutionProgress, BatchableJobExecutionProgress> {
   @Override
   public void encodeToWire(Buffer buffer, BatchableJobExecutionProgress progress) {
     throw new UnsupportedOperationException(progress.toString());

@@ -1,11 +1,35 @@
 package org.folio.services;
 
+import static java.lang.String.format;
+import static org.folio.HttpStatus.HTTP_CREATED;
+import static org.folio.HttpStatus.HTTP_OK;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_JOB_CANCELLED;
+import static org.folio.rest.jaxrs.model.JobExecution.Status.COMMITTED;
+import static org.folio.rest.jaxrs.model.JobExecution.Status.NEW;
+import static org.folio.rest.jaxrs.model.JobExecution.Status.PARENT;
+import static org.folio.rest.jaxrs.model.JobExecution.Status.fromValue;
+import static org.folio.rest.jaxrs.model.StatusDto.ErrorStatus.PROFILE_SNAPSHOT_CREATING_ERROR;
+import static org.folio.rest.jaxrs.model.StatusDto.Status.CANCELLED;
+import static org.folio.rest.jaxrs.model.StatusDto.Status.ERROR;
+import static org.folio.verticle.JobExecutionProgressVerticle.COMPLETED_STATUSES;
+
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.handler.HttpException;
 import io.vertx.kafka.client.producer.KafkaHeader;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import javax.ws.rs.BadRequestException;
+import javax.ws.rs.NotFoundException;
 import lombok.extern.log4j.Log4j2;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -14,6 +38,7 @@ import org.folio.dao.JobExecutionDao;
 import org.folio.dao.JobExecutionFilter;
 import org.folio.dao.util.SortField;
 import org.folio.dataimport.util.ConnectionParams;
+import org.folio.dataimport.util.DataImportHeaders;
 import org.folio.dataimport.util.RestUtil;
 import org.folio.dataimport.util.Try;
 import org.folio.kafka.KafkaConfig;
@@ -43,29 +68,6 @@ import org.folio.services.exceptions.JobDuplicateUpdateException;
 import org.folio.services.util.EventHandlingUtil;
 import org.springframework.stereotype.Service;
 
-import javax.ws.rs.BadRequestException;
-import javax.ws.rs.NotFoundException;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Date;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.function.Function;
-
-import static java.lang.String.format;
-import static org.folio.HttpStatus.HTTP_CREATED;
-import static org.folio.HttpStatus.HTTP_OK;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_JOB_CANCELLED;
-import static org.folio.rest.jaxrs.model.JobExecution.Status.COMMITTED;
-import static org.folio.rest.jaxrs.model.StatusDto.ErrorStatus.PROFILE_SNAPSHOT_CREATING_ERROR;
-import static org.folio.rest.jaxrs.model.StatusDto.Status.CANCELLED;
-import static org.folio.rest.jaxrs.model.StatusDto.Status.ERROR;
-import static org.folio.services.util.EventHandlingUtil.JOB_EXECUTION_ID_HEADER;
-import static org.folio.verticle.JobExecutionProgressVerticle.COMPLETED_STATUSES;
-
 /**
  * Implementation of the JobExecutionService, calls JobExecutionDao to access JobExecution metadata.
  *
@@ -82,11 +84,11 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   private static final String NO_FILE_NAME = "No file name";
 
   private static final List<JobExecution.UiStatus> COMPLETE_STATUSES = Collections.unmodifiableList(Arrays.asList(
-      JobExecution.UiStatus.CANCELLED,
-      JobExecution.UiStatus.DISCARDED,
-      JobExecution.UiStatus.ERROR,
-      JobExecution.UiStatus.RUNNING_COMPLETE
-    ));
+    JobExecution.UiStatus.CANCELLED,
+    JobExecution.UiStatus.DISCARDED,
+    JobExecution.UiStatus.ERROR,
+    JobExecution.UiStatus.RUNNING_COMPLETE
+  ));
 
   private final JobExecutionDao jobExecutionDao;
   private final KafkaConfig kafkaConfig;
@@ -97,14 +99,18 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   }
 
   @Override
-  public Future<JobExecutionDtoCollection> getJobExecutionsWithoutParentMultiple(JobExecutionFilter filter, List<SortField> sortFields, int offset, int limit, String tenantId) {
+  public Future<JobExecutionDtoCollection> getJobExecutionsWithoutParentMultiple(JobExecutionFilter filter,
+                                                                                 List<SortField> sortFields, int offset,
+                                                                                 int limit, String tenantId) {
     return jobExecutionDao.getJobExecutionsWithoutParentMultiple(filter, sortFields, offset, limit, tenantId);
   }
 
   @Override
-  public Future<InitJobExecutionsRsDto> initializeJobExecutions(InitJobExecutionsRqDto jobExecutionsRqDto, ConnectionParams params) {
+  public Future<InitJobExecutionsRsDto> initializeJobExecutions(InitJobExecutionsRqDto jobExecutionsRqDto,
+                                                                ConnectionParams params) {
     log.debug("initializeJobExecutions:: userId {}", jobExecutionsRqDto.getUserId());
-    if (jobExecutionsRqDto.getSourceType().equals(InitJobExecutionsRqDto.SourceType.FILES) && jobExecutionsRqDto.getFiles().isEmpty()) {
+    if (jobExecutionsRqDto.getSourceType().equals(InitJobExecutionsRqDto.SourceType.FILES)
+        && jobExecutionsRqDto.getFiles().isEmpty()) {
       String errorMessage = "Received files must not be empty";
       log.warn(errorMessage);
       return Future.failedFuture(new BadRequestException(errorMessage));
@@ -126,42 +132,29 @@ public class JobExecutionServiceImpl implements JobExecutionService {
     }
   }
 
+  public Future<JobExecution> updateJobExecutionWithSnapshotStatus(JobExecution jobExecution, ConnectionParams params) {
+    return updateJobExecution(jobExecution, params)
+      .compose(jobExec -> updateSnapshotStatus(jobExecution, params));
+  }
+
   @Override
-  public Future<JobExecution> updateJobExecutionWithSnapshotStatusAsync(JobExecution jobExecution, ConnectionParams params) {
+  public Future<JobExecution> updateJobExecutionWithSnapshotStatusAsync(JobExecution jobExecution,
+                                                                        ConnectionParams params) {
     log.debug("updateJobExecutionWithSnapshotStatusAsync:: jobExecutionId={}", jobExecution.getId());
 
     Function<JobExecution, Future<JobExecution>> updateChain = execToUpdate ->
       updateJobExecution(execToUpdate, params)
         .compose(updatedExec -> updateSnapshotStatus(updatedExec, params))
-        .onSuccess(updatedExec -> log.info("Successfully updated snapshot status for jobExecutionId={}", jobExecution.getId()));
+        .onSuccess(
+          updatedExec -> log.info("Successfully updated snapshot status for jobExecutionId={}", jobExecution.getId()));
 
     if (jobExecution.getSubordinationType() == JobExecution.SubordinationType.COMPOSITE_PARENT) {
-      log.debug("updateJobExecutionWithSnapshotStatusAsync:: Handle parent job with jobExecutionId={}", jobExecution.getId());
-      return getJobExecutionById(jobExecution.getId(), params.getTenantId())
-        .compose(parentJobOptional -> {
-          if (parentJobOptional.isEmpty()) {
-            return Future.failedFuture(new NotFoundException(format("updateJobExecutionWithSnapshotStatusAsync:: Couldn't find parent job with jobExecutionId=%s",
-              jobExecution.getId())));
-          }
-
-          JobExecution parentJobInDb = parentJobOptional.get();
-          if (COMPLETED_STATUSES.contains(parentJobInDb.getUiStatus())) {
-            String errorMessage = String.format("updateJobExecutionWithSnapshotStatusAsync:: Parent job with jobExecutionId=%s already has completed status. Skipping update.",
-              parentJobInDb.getId());
-            log.warn(errorMessage);
-            return Future.failedFuture(new BadRequestException(errorMessage));
-          } else {
-            return updateChain.apply(jobExecution);
-          }
-        });
+      log.debug("updateJobExecutionWithSnapshotStatusAsync:: Handle parent job with jobExecutionId={}",
+        jobExecution.getId());
+      return updateParentJobIfNotCompleted(jobExecution, params, updateChain);
     } else {
       return updateChain.apply(jobExecution);
     }
-  }
-
-  public Future<JobExecution> updateJobExecutionWithSnapshotStatus(JobExecution jobExecution, ConnectionParams params) {
-    return updateJobExecution(jobExecution, params)
-      .compose(jobExec -> updateSnapshotStatus(jobExecution, params));
   }
 
   @Override
@@ -169,7 +162,8 @@ public class JobExecutionServiceImpl implements JobExecutionService {
     log.debug("updateJobExecution:: jobExecutionId={}", jobExecution.getId());
     return jobExecutionDao.updateBlocking(jobExecution.getId(), currentJobExec -> {
       Promise<JobExecution> promise = Promise.promise();
-      if (JobExecution.Status.PARENT.equals(jobExecution.getStatus()) ^ JobExecution.Status.PARENT.equals(currentJobExec.getStatus())) {
+      if (PARENT.equals(jobExecution.getStatus()) ^ PARENT.equals(
+        currentJobExec.getStatus())) {
         String errorMessage = format("JobExecution %s current status is %s and cannot be updated to %s",
           currentJobExec.getId(), currentJobExec.getStatus(), jobExecution.getStatus());
         log.warn(errorMessage);
@@ -188,12 +182,14 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   }
 
   @Override
-  public Future<JobExecutionDtoCollection> getJobExecutionCollectionByParentId(String parentId, int offset, int limit, String tenantId) {
+  public Future<JobExecutionDtoCollection> getJobExecutionCollectionByParentId(String parentId, int offset, int limit,
+                                                                               String tenantId) {
     return jobExecutionDao.getJobExecutionById(parentId, tenantId)
       .compose(optionalJobExecution -> optionalJobExecution
         .map((JobExecution jobExec) -> {
           SubordinationType subordinationType = jobExec.getSubordinationType();
-          if (JobExecution.SubordinationType.PARENT_MULTIPLE == subordinationType || JobExecution.SubordinationType.COMPOSITE_PARENT == subordinationType) {
+          if (JobExecution.SubordinationType.PARENT_MULTIPLE == subordinationType
+              || JobExecution.SubordinationType.COMPOSITE_PARENT == subordinationType) {
             return jobExecutionDao.getChildrenJobExecutionsByParentId(jobExec.getId(), offset, limit, tenantId);
           } else {
             return Future.succeededFuture(new JobExecutionDtoCollection().withTotalRecords(0));
@@ -205,78 +201,32 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   }
 
   @Override
-  public Future<JobExecution> updateJobExecutionStatus(String jobExecutionId, StatusDto status, ConnectionParams params) {
+  public Future<JobExecution> updateJobExecutionStatus(String jobExecutionId, StatusDto status,
+                                                       ConnectionParams params) {
     log.debug("updateJobExecutionStatus:: jobExecutionId={}, status {}", jobExecutionId, status.getStatus());
-    if (JobExecution.Status.PARENT.name().equals(status.getStatus().name())) {
+    if (PARENT.name().equals(status.getStatus().name())) {
       String errorMessage = "Cannot update JobExecution status to PARENT";
       log.warn(errorMessage);
       return Future.failedFuture(new BadRequestException(errorMessage));
-    } else {
-      return jobExecutionDao.updateBlocking(jobExecutionId, jobExecution -> {
-          Promise<JobExecution> promise = Promise.promise();
-          try {
-            if (JobExecution.Status.PARENT.name().equals(jobExecution.getStatus().name())) {
-              String message = format("JobExecution %s current status is PARENT and cannot be updated", jobExecutionId);
-              log.warn(message);
-              promise.fail(new BadRequestException(message));
-            } else {
-              jobExecution.setStatus(JobExecution.Status.fromValue(status.getStatus().name()));
-              jobExecution.setUiStatus(JobExecution.UiStatus.fromValue(Status.valueOf(status.getStatus().name()).getUiStatus()));
-              updateJobExecutionIfErrorExist(status, jobExecution);
-              promise.complete(jobExecution);
-            }
-          } catch (Exception e) {
-            String errorMessage = "Error updating JobExecution with jobExecutionId=" + jobExecutionId;
-            log.warn(errorMessage, e);
-            promise.fail(errorMessage);
-          }
-          return promise.future();
-        }, params.getTenantId())
-        .compose(jobExecution -> updateSnapshotStatus(jobExecution, params))
-        .compose(jobExecution -> {
-          // if this composite child finished, check if all other children are finished
-          // if so, then mark the composite parent as completed
-          if (jobExecution.getSubordinationType().equals(SubordinationType.COMPOSITE_CHILD) &&
-              COMPLETE_STATUSES.contains(jobExecution.getUiStatus())) {
-            return this.getJobExecutionById(jobExecution.getParentJobId(), params.getTenantId())
-              .map(v -> v.orElseThrow(() -> new IllegalStateException("Could not find parent job execution")))
-              .compose(parentExecution ->
-                this.getJobExecutionCollectionByParentId(parentExecution.getId(), 0, Integer.MAX_VALUE, params.getTenantId())
-                  .map(JobExecutionDtoCollection::getJobExecutions)
-                  // ensure all other children are completed
-                  .map(children ->
-                    children.stream()
-                      .filter(child -> child.getSubordinationType().equals(JobExecutionDto.SubordinationType.COMPOSITE_CHILD))
-                      .map(JobExecutionDto::getUiStatus)
-                      .map(JobExecutionDto.UiStatus::toString)
-                      .map(JobExecution.UiStatus::fromValue)
-                      .allMatch(COMPLETE_STATUSES::contains)
-                  )
-                  .compose(allChildrenCompleted -> {
-                    if (Boolean.TRUE.equals(allChildrenCompleted)) {
-                      log.info("All children for job {} have completed!", parentExecution.getId());
-                      parentExecution.withStatus(JobExecution.Status.COMMITTED)
-                        .withUiStatus(JobExecution.UiStatus.RUNNING_COMPLETE)
-                        .withCompletedDate(new Date());
-                      return this.updateJobExecutionWithSnapshotStatus(parentExecution, params);
-                    }
-                    return Future.succeededFuture(parentExecution);
-                  })
-              );
-          }
-          return Future.succeededFuture(jobExecution);
-        });
     }
+    return jobExecutionDao
+      .updateBlocking(jobExecutionId, jobExecution -> applyStatus(jobExecution, status, jobExecutionId),
+        params.getTenantId())
+      .compose(jobExecution -> updateSnapshotStatus(jobExecution, params))
+      .compose(jobExecution -> completeCompositeParentIfNeeded(jobExecution, params));
   }
 
   @Override
-  public Future<JobExecution> setJobProfileToJobExecution(String jobExecutionId, JobProfileInfo jobProfile, ConnectionParams params) {
+  public Future<JobExecution> setJobProfileToJobExecution(String jobExecutionId, JobProfileInfo jobProfile,
+                                                          ConnectionParams params) {
     log.debug("setJobProfileToJobExecution:: jobExecutionId={}, jobProfileId {}", jobExecutionId, jobProfile.getId());
     return loadJobProfileById(jobProfile.getId(), params)
       .map(profile -> jobProfile.withName(profile.getName()))
-      .compose(v -> jobExecutionDao.updateBlocking(jobExecutionId, jobExecution -> {
+      .compose(v -> jobExecutionDao
+        .updateBlocking(jobExecutionId, jobExecution -> {
           if (jobExecution.getJobProfileSnapshotWrapper() != null) {
-            throw new BadRequestException(String.format("JobExecution already associated to JobProfile with id '%s'", jobProfile.getId()));
+            throw new BadRequestException(
+              String.format("JobExecution already associated to JobProfile with id '%s'", jobProfile.getId()));
           }
           return createJobProfileSnapshotWrapper(jobProfile, params)
             .map(profileSnapshotWrapper -> jobExecution
@@ -291,45 +241,6 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   }
 
   @Override
-  public Future<JobProfileInfoCollection> getRelatedJobProfiles(int offset, int limit, String tenantId) {
-    return jobExecutionDao.getRelatedJobProfiles(offset, limit, tenantId);
-  }
-
-  private Future<ProfileSnapshotWrapper> createJobProfileSnapshotWrapper(JobProfileInfo jobProfile, ConnectionParams params) {
-    log.debug("createJobProfileSnapshotWrapper:: jobProfileId {}", jobProfile.getId());
-    Promise<ProfileSnapshotWrapper> promise = Promise.promise();
-    DataImportProfilesClient client = new DataImportProfilesClient(params.getConnectionUrl(), params.getTenantId(), params.getToken());
-
-    client.postDataImportProfilesJobProfileSnapshotsById(jobProfile.getId(), response -> {
-      if (response.result().statusCode() == HTTP_CREATED.toInt()) {
-        promise.handle(Try.itGet(() -> response.result().bodyAsJsonObject().mapTo(ProfileSnapshotWrapper.class)));
-      } else {
-        String message = String.format("Error creating ProfileSnapshotWrapper by JobProfile id '%s', response code %s", jobProfile.getId(), response.result().statusCode());
-        log.warn(message);
-        promise.fail(message);
-      }
-    });
-    return promise.future();
-  }
-
-  private Future<JobProfile> loadJobProfileById(String jobProfileId, ConnectionParams params) {
-    log.debug("loadJobProfileById:: jobProfileId {}", jobProfileId);
-    Promise<JobProfile> promise = Promise.promise();
-    DataImportProfilesClient client = new DataImportProfilesClient(params.getConnectionUrl(), params.getTenantId(), params.getToken());
-    client.getDataImportProfilesJobProfilesById(jobProfileId, false, response -> {
-      if (response.result().statusCode() == HTTP_OK.toInt()) {
-        promise.handle(Try.itGet(() -> response.result().bodyAsJsonObject().mapTo(JobProfile.class)));
-      } else {
-        String message = String.format("Error loading JobProfile by JobProfile id '%s', response code %s", jobProfileId, response.result().statusCode());
-        log.warn(message);
-        promise.fail(message);
-      }
-    });
-
-    return promise.future();
-  }
-
-  @Override
   public Future<Boolean> completeJobExecutionWithCancelledStatus(String jobExecutionId, ConnectionParams params) {
     return jobExecutionDao.getJobExecutionById(jobExecutionId, params.getTenantId())
       .map(optionalJobExecution -> optionalJobExecution
@@ -339,16 +250,198 @@ public class JobExecutionServiceImpl implements JobExecutionService {
       .compose(jobExec -> updateJobExecutionWithCancelledStatus(jobExec, params))
       .map(true)
       .recover(throwable -> throwable instanceof JobDuplicateUpdateException
-        ? Future.succeededFuture(true)
-        : Future.failedFuture(throwable))
-      .onSuccess(v -> log.info("completeJobExecutionWithCancelledStatus:: Job execution was cancelled successfully, jobExecutionId: '{}'",
-        jobExecutionId))
-      .onFailure(e -> log.warn("completeJobExecutionWithCancelledStatus:: Failed to complete job execution with CANCELLED status, jobExecutionId: '{}'",
-        jobExecutionId, e));
+                            ? Future.succeededFuture(true)
+                            : Future.failedFuture(throwable))
+      .onSuccess(v -> log.info("completeJobExecutionWithCancelledStatus:: Job execution was cancelled "
+                               + "successfully, jobExecutionId: '{}'", jobExecutionId))
+      .onFailure(e -> log.warn("completeJobExecutionWithCancelledStatus:: Failed to complete job "
+                               + "execution with CANCELLED status, jobExecutionId: '{}'", jobExecutionId, e));
+  }
+
+  @Override
+  public Future<DeleteJobExecutionsResp> softDeleteJobExecutionsByIds(List<String> ids, String tenantId) {
+    return jobExecutionDao.softDeleteJobExecutionsByIds(ids, tenantId);
+  }
+
+  @Override
+  public Future<JobProfileInfoCollection> getRelatedJobProfiles(int offset, int limit, String tenantId) {
+    return jobExecutionDao.getRelatedJobProfiles(offset, limit, tenantId);
+  }
+
+  @Override
+  public Future<JobExecutionUserInfoCollection> getRelatedUsersInfo(int offset, int limit, String tenantId) {
+    return jobExecutionDao.getRelatedUsersInfo(offset, limit, tenantId);
+  }
+
+  protected Future<JobExecution> updateSnapshotStatus(JobExecution jobExecution, ConnectionParams params) {
+    log.debug("updateSnapshotStatus:: jobExecutionId={}", jobExecution.getId());
+    Promise<JobExecution> promise = Promise.promise();
+    Snapshot snapshot = new Snapshot()
+      .withJobExecutionId(jobExecution.getId())
+      .withStatus(Snapshot.Status.fromValue(jobExecution.getStatus().name()));
+
+    try {
+      new SourceStorageSnapshotsClient(params.getConnectionUrl(), params.getTenantId(), params.getToken())
+        .putSourceStorageSnapshotsByJobExecutionId(jobExecution.getId(), snapshot, response -> {
+          if (response.result().statusCode() == HttpStatus.HTTP_OK.toInt()) {
+            promise.complete(jobExecution);
+          } else {
+            log.warn("Update snapshot status failed for jobExecution with id {}. Response code={}",
+              jobExecution.getId(), response.result().statusCode());
+            log.warn("Response: {}", response.result().bodyAsString());
+            markSnapshotUpdateError(jobExecution, params, promise);
+          }
+        });
+    } catch (Exception e) {
+      log.warn("updateSnapshotStatus:: Error during update for Snapshot with id {}", jobExecution.getId(), e);
+      promise.fail(e);
+    }
+    return promise.future();
+  }
+
+  private Future<JobExecution> updateParentJobIfNotCompleted(
+    JobExecution jobExecution, ConnectionParams params, Function<JobExecution, Future<JobExecution>> updateChain) {
+    return getJobExecutionById(jobExecution.getId(), params.getTenantId())
+      .compose(parentJobOptional -> {
+        if (parentJobOptional.isEmpty()) {
+          return Future.failedFuture(new NotFoundException(
+            format("updateJobExecutionWithSnapshotStatusAsync:: Couldn't find parent job with jobExecutionId=%s",
+              jobExecution.getId())));
+        }
+
+        JobExecution parentJobInDb = parentJobOptional.get();
+        if (COMPLETED_STATUSES.contains(parentJobInDb.getUiStatus())) {
+          String errorMessage = String.format("updateJobExecutionWithSnapshotStatusAsync:: "
+                                              + "Parent job with jobExecutionId=%s already has completed status. "
+                                              + "Skipping update.", parentJobInDb.getId());
+          log.warn(errorMessage);
+          return Future.failedFuture(new BadRequestException(errorMessage));
+        } else {
+          return updateChain.apply(jobExecution);
+        }
+      });
+  }
+
+  private Future<JobExecution> applyStatus(JobExecution jobExecution, StatusDto status, String jobExecutionId) {
+    Promise<JobExecution> promise = Promise.promise();
+    try {
+      if (PARENT.name().equals(jobExecution.getStatus().name())) {
+        String message = format("JobExecution %s current status is PARENT and cannot be updated", jobExecutionId);
+        log.warn(message);
+        promise.fail(new BadRequestException(message));
+      } else {
+        jobExecution.setStatus(fromValue(status.getStatus().name()));
+        jobExecution.setUiStatus(
+          JobExecution.UiStatus.fromValue(Status.valueOf(status.getStatus().name()).getUiStatus()));
+        updateJobExecutionIfErrorExist(status, jobExecution);
+        promise.complete(jobExecution);
+      }
+    } catch (Exception e) {
+      String errorMessage = "Error updating JobExecution with jobExecutionId=" + jobExecutionId;
+      log.warn(errorMessage, e);
+      promise.fail(errorMessage);
+    }
+    return promise.future();
+  }
+
+  /**
+   * If a composite child has finished and all other children are finished too,
+   * marks the composite parent as completed.
+   */
+  private Future<JobExecution> completeCompositeParentIfNeeded(JobExecution jobExecution, ConnectionParams params) {
+    if (jobExecution.getSubordinationType().equals(SubordinationType.COMPOSITE_CHILD)
+        && COMPLETE_STATUSES.contains(jobExecution.getUiStatus())) {
+      return this.getJobExecutionById(jobExecution.getParentJobId(), params.getTenantId())
+        .map(v -> v.orElseThrow(() -> new IllegalStateException("Could not find parent job execution")))
+        .compose(parentExecution -> completeIfAllChildrenCompleted(parentExecution, params));
+    }
+    return Future.succeededFuture(jobExecution);
+  }
+
+  private Future<JobExecution> completeIfAllChildrenCompleted(JobExecution parentExecution, ConnectionParams params) {
+    return this.getJobExecutionCollectionByParentId(parentExecution.getId(), 0, Integer.MAX_VALUE,
+        params.getTenantId())
+      .map(JobExecutionDtoCollection::getJobExecutions)
+      // ensure all other children are completed
+      .map(children ->
+        children.stream()
+          .filter(child -> child.getSubordinationType().equals(JobExecutionDto.SubordinationType.COMPOSITE_CHILD))
+          .map(JobExecutionDto::getUiStatus)
+          .map(JobExecutionDto.UiStatus::toString)
+          .map(JobExecution.UiStatus::fromValue)
+          .allMatch(COMPLETE_STATUSES::contains)
+      )
+      .compose(allChildrenCompleted -> {
+        if (Boolean.TRUE.equals(allChildrenCompleted)) {
+          log.info("All children for job {} have completed!", parentExecution.getId());
+          parentExecution.withStatus(COMMITTED)
+            .withUiStatus(JobExecution.UiStatus.RUNNING_COMPLETE)
+            .withCompletedDate(new Date());
+          return this.updateJobExecutionWithSnapshotStatus(parentExecution, params);
+        }
+        return Future.succeededFuture(parentExecution);
+      });
+  }
+
+  private void markSnapshotUpdateError(JobExecution jobExecution, ConnectionParams params,
+                                       Promise<JobExecution> promise) {
+    jobExecutionDao.updateBlocking(jobExecution.getId(), jobExec -> {
+      jobExec.setErrorStatus(JobExecution.ErrorStatus.SNAPSHOT_UPDATE_ERROR);
+      jobExec.setStatus(JobExecution.Status.ERROR);
+      jobExec.setUiStatus(JobExecution.UiStatus.ERROR);
+      jobExec.setCompletedDate(new Date());
+      Promise<JobExecution> jobExecutionPromise = Promise.promise();
+      jobExecutionPromise.complete(jobExec);
+      return jobExecutionPromise.future();
+    }, params.getTenantId()).onComplete(jobExecutionUpdate -> {
+      String message = "Couldn't update snapshot status for jobExecution with id " + jobExecution.getId();
+      log.warn(message);
+      promise.fail(message);
+    });
+  }
+
+  private Future<ProfileSnapshotWrapper> createJobProfileSnapshotWrapper(JobProfileInfo jobProfile,
+                                                                         ConnectionParams params) {
+    log.debug("createJobProfileSnapshotWrapper:: jobProfileId {}", jobProfile.getId());
+    Promise<ProfileSnapshotWrapper> promise = Promise.promise();
+
+    new DataImportProfilesClient(params.getConnectionUrl(), params.getTenantId(), params.getToken())
+      .postDataImportProfilesJobProfileSnapshotsById(jobProfile.getId(), response -> {
+        if (response.result().statusCode() == HTTP_CREATED.toInt()) {
+          promise.handle(Try.itGet(() -> response.result().bodyAsJsonObject().mapTo(ProfileSnapshotWrapper.class)));
+        } else {
+          String message =
+            String.format("Error creating ProfileSnapshotWrapper by JobProfile id '%s', response code %s",
+              jobProfile.getId(), response.result().statusCode());
+          log.warn(message);
+          promise.fail(message);
+        }
+      });
+    return promise.future();
+  }
+
+  private Future<JobProfile> loadJobProfileById(String jobProfileId, ConnectionParams params) {
+    log.debug("loadJobProfileById:: jobProfileId {}", jobProfileId);
+    Promise<JobProfile> promise = Promise.promise();
+    new DataImportProfilesClient(params.getConnectionUrl(), params.getTenantId(), params.getToken())
+      .getDataImportProfilesJobProfilesById(jobProfileId, false, response -> {
+        if (response.result().statusCode() == HTTP_OK.toInt()) {
+          promise.handle(Try.itGet(() -> response.result().bodyAsJsonObject().mapTo(JobProfile.class)));
+        } else {
+          String message =
+            String.format("Error loading JobProfile by JobProfile id '%s', response code %s", jobProfileId,
+              response.result().statusCode());
+          log.warn(message);
+          promise.fail(message);
+        }
+      });
+
+    return promise.future();
   }
 
   private Future<Void> updateJobExecutionWithCancelledStatus(JobExecution jobExecution, ConnectionParams params) {
-    log.debug("updateJobExecutionWithCancelledStatus:: Trying to update job execution with CANCELLED status, jobExecutionId: '{}'", jobExecution.getId());
+    log.debug("updateJobExecutionWithCancelledStatus:: Trying to update job execution with CANCELLED status, "
+              + "jobExecutionId: '{}'", jobExecution.getId());
     return jobExecutionDao.updateJobExecution(jobExecution, params.getTenantId())
       .compose(updatedJob -> Future.all(
         sendDiJobCancelledEvent(jobExecution, params),
@@ -359,19 +452,10 @@ public class JobExecutionServiceImpl implements JobExecutionService {
 
   private Future<Void> sendDiJobCancelledEvent(JobExecution jobExecution, ConnectionParams params) {
     List<KafkaHeader> kafkaHeaders = new ArrayList<>(KafkaHeaderUtils.kafkaHeadersFromMap(params.getHeaders()));
-    kafkaHeaders.add(KafkaHeader.header(JOB_EXECUTION_ID_HEADER, jobExecution.getId()));
-    return EventHandlingUtil.sendEventToKafka(params.getTenantId(), jobExecution.getId(), DI_JOB_CANCELLED.value(), kafkaHeaders, kafkaConfig, jobExecution.getId())
+    kafkaHeaders.add(KafkaHeader.header(DataImportHeaders.JOB_EXECUTION_ID, jobExecution.getId()));
+    return EventHandlingUtil.sendEventToKafka(params.getTenantId(), jobExecution.getId(), DI_JOB_CANCELLED.value(),
+        kafkaHeaders, kafkaConfig, jobExecution.getId())
       .mapEmpty();
-  }
-
-  @Override
-  public Future<DeleteJobExecutionsResp> softDeleteJobExecutionsByIds(List<String> ids, String tenantId) {
-    return jobExecutionDao.softDeleteJobExecutionsByIds(ids, tenantId);
-  }
-
-  @Override
-  public Future<JobExecutionUserInfoCollection> getRelatedUsersInfo(int offset, int limit, String tenantId) {
-    return jobExecutionDao.getRelatedUsersInfo(offset, limit, tenantId);
   }
 
   /**
@@ -387,46 +471,58 @@ public class JobExecutionServiceImpl implements JobExecutionService {
    * @param dto                  {@link InitJobExecutionsRqDto}
    * @return list of JobExecution entities
    */
-  private List<JobExecution> prepareJobExecutionList(String parentJobExecutionId, List<File> files, UserInfo userInfo, InitJobExecutionsRqDto dto) {
+  private List<JobExecution> prepareJobExecutionList(String parentJobExecutionId, List<File> files, UserInfo userInfo,
+                                                     InitJobExecutionsRqDto dto) {
     String userId = dto.getUserId();
     SourceType sourceType = dto.getSourceType();
     RunBy runBy = buildRunByFromUserInfo(userInfo);
     switch (sourceType) {
       case ONLINE -> {
         JobProfileInfo jobProfileInfo = dto.getJobProfileInfo();
-        return Collections.singletonList(buildNewJobExecution(true, true, false, parentJobExecutionId, NO_FILE_NAME, userId)
-          .withJobProfileInfo(jobProfileInfo)
-          .withRunBy(runBy));
+        return Collections.singletonList(
+          buildNewJobExecution(true, true, false, parentJobExecutionId, NO_FILE_NAME, userId)
+            .withJobProfileInfo(jobProfileInfo)
+            .withRunBy(runBy));
       }
 
       case COMPOSITE -> {
-        var parentJobId = dto.getParentJobId();
-        var isParent = StringUtils.isBlank(parentJobId);
-        File file = files.getFirst();
-        var jobExecution = buildNewJobExecution(isParent, true, true, parentJobExecutionId, file.getName(), userId)
-          .withJobPartNumber(dto.getJobPartNumber())
-          .withTotalJobParts(dto.getTotalJobParts())
-          .withRunBy(runBy);
-
-        return Collections.singletonList(jobExecution);
+        return Collections.singletonList(buildCompositeJobExecution(parentJobExecutionId, files, runBy, dto));
       }
 
       case FILES -> {
-        List<JobExecution> result = new ArrayList<>();
-        if (files.size() > 1) {
-          for (File file : files) {
-            result.add(buildNewJobExecution(false, false, false, parentJobExecutionId, file.getName(), userId).withRunBy(runBy));
-          }
-          result.add(buildNewJobExecution(true, false, false, parentJobExecutionId, null, userId).withRunBy(runBy));
-        } else {
-          File file = files.getFirst();
-          result.add(buildNewJobExecution(true, true, false, parentJobExecutionId, file.getName(), userId).withRunBy(runBy));
-        }
-        return result;
+        return buildFileJobExecutions(parentJobExecutionId, files, runBy, userId);
       }
-      default ->
-        throw new IllegalArgumentException("InitJobExecutionsRqDto.getSourceType() can not be null");
+      default -> throw new IllegalArgumentException("InitJobExecutionsRqDto.getSourceType() can not be null");
     }
+  }
+
+  private JobExecution buildCompositeJobExecution(String parentJobExecutionId, List<File> files, RunBy runBy,
+                                                  InitJobExecutionsRqDto dto) {
+    var parentJobId = dto.getParentJobId();
+    var isParent = StringUtils.isBlank(parentJobId);
+    File file = files.getFirst();
+    return buildNewJobExecution(isParent, true, true, parentJobExecutionId, file.getName(), dto.getUserId())
+      .withJobPartNumber(dto.getJobPartNumber())
+      .withTotalJobParts(dto.getTotalJobParts())
+      .withRunBy(runBy);
+  }
+
+  private List<JobExecution> buildFileJobExecutions(String parentJobExecutionId, List<File> files, RunBy runBy,
+                                                    String userId) {
+    List<JobExecution> result = new ArrayList<>();
+    if (files.size() > 1) {
+      for (File file : files) {
+        result.add(buildNewJobExecution(false, false, false, parentJobExecutionId, file.getName(), userId)
+          .withRunBy(runBy));
+      }
+      result.add(buildNewJobExecution(true, false, false, parentJobExecutionId, null, userId)
+        .withRunBy(runBy));
+    } else {
+      File file = files.getFirst();
+      result.add(buildNewJobExecution(true, true, false, parentJobExecutionId, file.getName(), userId)
+        .withRunBy(runBy));
+    }
+    return result;
   }
 
   private RunBy buildRunByFromUserInfo(UserInfo info) {
@@ -439,7 +535,7 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   }
 
   /**
-   * Finds user by user id and returns UserInfo
+   * Finds user by user id and returns UserInfo.
    *
    * @param userId user id
    * @param params Okapi connection params
@@ -450,42 +546,49 @@ public class JobExecutionServiceImpl implements JobExecutionService {
     RestUtil.doRequest(params, GET_USER_URL + userId, HttpMethod.GET, null)
       .onComplete(getUserResult -> {
         if (RestUtil.validateAsyncResult(getUserResult, promise)) {
-          JsonObject response = getUserResult.result().getJson();
-          if (!response.containsKey("totalRecords") || !response.containsKey("users")) {
-            promise.fail("Error, missing field(s) 'totalRecords' and/or 'users' in user response object");
-          } else {
-            int recordCount = response.getInteger("totalRecords");
-            if (recordCount > 1) {
-              String errorMessage = "There are more then one user by requested user id : " + userId;
-              log.warn(errorMessage);
-              promise.fail(errorMessage);
-            } else if (recordCount == 0) {
-              String errorMessage = "No user found by user id :" + userId;
-              log.warn(errorMessage);
-              promise.fail(errorMessage);
-            } else {
-              JsonObject jsonUser = response.getJsonArray("users").getJsonObject(0);
-              JsonObject userPersonalInfo = jsonUser.getJsonObject("personal");
-              String userName = jsonUser.getString("username");
-              UserInfo userInfo = new UserInfo()
-                .withFirstName(Objects.isNull(userPersonalInfo)
-                  ? userName : userPersonalInfo.getString("firstName"))
-                .withLastName(Objects.isNull(userPersonalInfo)
-                  ? DEFAULT_LASTNAME : userPersonalInfo.getString("lastName"))
-                .withUserName(userName);
-              promise.complete(userInfo);
-            }
-          }
+          completeWithUserInfo(getUserResult.result().getJson(), userId, promise);
         }
       });
     return promise.future();
   }
 
+  private void completeWithUserInfo(JsonObject response, String userId, Promise<UserInfo> promise) {
+    if (!response.containsKey("totalRecords") || !response.containsKey("users")) {
+      promise.fail("Error, missing field(s) 'totalRecords' and/or 'users' in user response object");
+      return;
+    }
+    int recordCount = response.getInteger("totalRecords");
+    if (recordCount > 1) {
+      String errorMessage = "There are more then one user by requested user id : " + userId;
+      log.warn(errorMessage);
+      promise.fail(errorMessage);
+    } else if (recordCount == 0) {
+      String errorMessage = "No user found by user id :" + userId;
+      log.warn(errorMessage);
+      promise.fail(errorMessage);
+    } else {
+      promise.complete(buildUserInfo(response.getJsonArray("users").getJsonObject(0)));
+    }
+  }
+
+  private UserInfo buildUserInfo(JsonObject jsonUser) {
+    JsonObject userPersonalInfo = jsonUser.getJsonObject("personal");
+    String userName = jsonUser.getString("username");
+    return new UserInfo()
+      .withFirstName(Objects.isNull(userPersonalInfo)
+                     ? userName : userPersonalInfo.getString("firstName"))
+      .withLastName(Objects.isNull(userPersonalInfo)
+                    ? DEFAULT_LASTNAME : userPersonalInfo.getString("lastName"))
+      .withUserName(userName);
+  }
+
   /**
-   * Create new JobExecution object and fill fields
+   * Create new JobExecution object and fill fields.
    */
-  private JobExecution buildNewJobExecution(boolean isParent, boolean isSingle, boolean isComposite, String parentJobExecutionId, String fileName, String userId) {
-    log.debug("buildNewJobExecution:: parentJobExecutionId={}, fileName {}, userId {}", parentJobExecutionId, fileName, userId);
+  private JobExecution buildNewJobExecution(boolean isParent, boolean isSingle, boolean isComposite,
+                                            String parentJobExecutionId, String fileName, String userId) {
+    log.debug("buildNewJobExecution:: parentJobExecutionId={}, fileName {}, userId {}",
+      parentJobExecutionId, fileName, userId);
     JobExecution job = new JobExecution()
       .withId(isParent ? parentJobExecutionId : UUID.randomUUID().toString())
       .withParentJobId(parentJobExecutionId)
@@ -497,27 +600,33 @@ public class JobExecutionServiceImpl implements JobExecutionService {
       .withUserId(userId)
       .withStartedDate(new Date());
     if (!isParent) {
-      job.withSubordinationType(isComposite ? JobExecution.SubordinationType.COMPOSITE_CHILD : JobExecution.SubordinationType.CHILD)
-        .withStatus(JobExecution.Status.NEW)
-        .withUiStatus(JobExecution.UiStatus.valueOf(Status.valueOf(JobExecution.Status.NEW.value()).getUiStatus()));
+      job.withSubordinationType(
+          isComposite ? JobExecution.SubordinationType.COMPOSITE_CHILD : JobExecution.SubordinationType.CHILD)
+        .withStatus(NEW)
+        .withUiStatus(JobExecution.UiStatus.valueOf(Status.valueOf(NEW.value()).getUiStatus()));
     } else {
-      if (isComposite) {
-        job.setSubordinationType(JobExecution.SubordinationType.COMPOSITE_PARENT);
-      } else if (isSingle) {
-        job.setSubordinationType(JobExecution.SubordinationType.PARENT_SINGLE);
-      } else {
-        job.setSubordinationType(JobExecution.SubordinationType.PARENT_MULTIPLE);
-      }
-
-      if (isSingle) {
-        job.setStatus(JobExecution.Status.NEW);
-        job.setUiStatus(JobExecution.UiStatus.valueOf(Status.valueOf(JobExecution.Status.NEW.value()).getUiStatus()));
-      } else {
-        job.setStatus(JobExecution.Status.PARENT);
-        job.setUiStatus(JobExecution.UiStatus.valueOf(Status.valueOf(JobExecution.Status.PARENT.value()).getUiStatus()));
-      }
+      initParentState(job, isSingle, isComposite);
     }
     return job;
+  }
+
+  private void initParentState(JobExecution job, boolean isSingle, boolean isComposite) {
+    if (isComposite) {
+      job.setSubordinationType(JobExecution.SubordinationType.COMPOSITE_PARENT);
+    } else if (isSingle) {
+      job.setSubordinationType(JobExecution.SubordinationType.PARENT_SINGLE);
+    } else {
+      job.setSubordinationType(JobExecution.SubordinationType.PARENT_MULTIPLE);
+    }
+
+    if (isSingle) {
+      job.setStatus(NEW);
+      job.setUiStatus(JobExecution.UiStatus.valueOf(Status.valueOf(NEW.value()).getUiStatus()));
+    } else {
+      job.setStatus(PARENT);
+      job.setUiStatus(
+        JobExecution.UiStatus.valueOf(Status.valueOf(PARENT.value()).getUiStatus()));
+    }
   }
 
   /**
@@ -540,7 +649,7 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   }
 
   /**
-   * Performs save for received JobExecution entities using {@link JobExecutionDao}
+   * Performs save for received JobExecution entities using {@link JobExecutionDao}.
    *
    * @param jobExecutions list on JobExecution entities
    * @return future
@@ -583,20 +692,21 @@ public class JobExecutionServiceImpl implements JobExecutionService {
   private Future<String> postSnapshot(Snapshot snapshot, ConnectionParams params) {
     log.debug("postSnapshot:: jobExecutionId={}", snapshot.getJobExecutionId());
 
-    SourceStorageSnapshotsClient client = new SourceStorageSnapshotsClient(params.getConnectionUrl(), params.getTenantId(), params.getToken());
     try {
-      return client.postSourceStorageSnapshots(snapshot)
+      return new SourceStorageSnapshotsClient(params.getConnectionUrl(), params.getTenantId(), params.getToken())
+        .postSourceStorageSnapshots(snapshot)
         .onFailure(e -> log.warn("postSnapshot:: Error during post for new Snapshot, jobExecutionId: {}",
           snapshot.getJobExecutionId(), e))
         .compose(response -> {
-        if (response.statusCode() != HttpStatus.HTTP_CREATED.toInt()) {
-          log.warn("postSnapshot:: Error during post for new Snapshot, jobExecutionId: {}. Status code: {}, body: '{}'",
-            snapshot.getJobExecutionId(), response.statusCode(), response.bodyAsString());
-          return Future.failedFuture(new HttpException(response.statusCode(), "Error during post for new Snapshot."));
-        } else {
-          return Future.succeededFuture(response.bodyAsString());
-        }
-      });
+          if (response.statusCode() != HttpStatus.HTTP_CREATED.toInt()) {
+            log.warn(
+              "postSnapshot:: Error during post for new Snapshot, jobExecutionId: {}. Status code: {}, body: '{}'",
+              snapshot.getJobExecutionId(), response.statusCode(), response.bodyAsString());
+            return Future.failedFuture(new HttpException(response.statusCode(), "Error during post for new Snapshot."));
+          } else {
+            return Future.succeededFuture(response.bodyAsString());
+          }
+        });
     } catch (Exception e) {
       log.warn("postSnapshot:: Error during post for new Snapshot, jobExecutionId: {}",
         snapshot.getJobExecutionId(), e);
@@ -604,51 +714,12 @@ public class JobExecutionServiceImpl implements JobExecutionService {
     }
   }
 
-  protected Future<JobExecution> updateSnapshotStatus(JobExecution jobExecution, ConnectionParams params) {
-    log.debug("updateSnapshotStatus:: jobExecutionId={}", jobExecution.getId());
-    Promise<JobExecution> promise = Promise.promise();
-    Snapshot snapshot = new Snapshot()
-      .withJobExecutionId(jobExecution.getId())
-      .withStatus(Snapshot.Status.fromValue(jobExecution.getStatus().name()));
-
-    SourceStorageSnapshotsClient client = new SourceStorageSnapshotsClient(params.getConnectionUrl(), params.getTenantId(), params.getToken());
-    try {
-      client.putSourceStorageSnapshotsByJobExecutionId(jobExecution.getId(), snapshot, response -> {
-        if (response.result().statusCode() == HttpStatus.HTTP_OK.toInt()) {
-          promise.complete(jobExecution);
-        } else {
-          log.warn(
-            "Update snapshot status failed for jobExecution with id {}. Response code={}",
-            jobExecution.getId(),
-            response.result().statusCode()
-          );
-          log.warn("Response: {}", response.result().bodyAsString());
-          jobExecutionDao.updateBlocking(jobExecution.getId(), jobExec -> {
-            Promise<JobExecution> jobExecutionPromise = Promise.promise();
-            jobExec.setErrorStatus(JobExecution.ErrorStatus.SNAPSHOT_UPDATE_ERROR);
-            jobExec.setStatus(JobExecution.Status.ERROR);
-            jobExec.setUiStatus(JobExecution.UiStatus.ERROR);
-            jobExec.setCompletedDate(new Date());
-            jobExecutionPromise.complete(jobExec);
-            return jobExecutionPromise.future();
-          }, params.getTenantId()).onComplete(jobExecutionUpdate -> {
-            String message = "Couldn't update snapshot status for jobExecution with id " + jobExecution.getId();
-            log.warn(message);
-            promise.fail(message);
-          });
-        }
-      });
-    } catch (Exception e) {
-      log.warn("updateSnapshotStatus:: Error during update for Snapshot with id {}", jobExecution.getId(), e);
-      promise.fail(e);
-    }
-    return promise.future();
-  }
-
   private JobExecution verifyJobExecution(JobExecution jobExecution) {
-    if (jobExecution.getStatus() == JobExecution.Status.ERROR || jobExecution.getStatus() == COMMITTED
-      || jobExecution.getStatus() == JobExecution.Status.CANCELLED) {
-      String msg = String.format("JobExecution with status '%s' cannot be forcibly completed", jobExecution.getStatus());
+    if (jobExecution.getStatus() == JobExecution.Status.ERROR
+        || jobExecution.getStatus() == JobExecution.Status.COMMITTED
+        || jobExecution.getStatus() == JobExecution.Status.CANCELLED) {
+      String msg =
+        String.format("JobExecution with status '%s' cannot be forcibly completed", jobExecution.getStatus());
       log.info(msg);
       throw new JobDuplicateUpdateException(msg);
     }

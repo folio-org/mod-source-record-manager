@@ -1,11 +1,7 @@
 package org.folio.dao;
 
 import static java.lang.String.format;
-
 import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
-
-import java.util.Optional;
-import java.util.UUID;
 
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -13,12 +9,13 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Tuple;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
-import org.springframework.stereotype.Repository;
-
 import org.folio.Record;
 import org.folio.dao.util.PostgresClientFactory;
+import org.springframework.stereotype.Repository;
 
 @Log4j2
 @Repository

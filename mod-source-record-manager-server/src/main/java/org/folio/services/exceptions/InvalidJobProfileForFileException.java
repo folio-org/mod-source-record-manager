@@ -1,8 +1,7 @@
 package org.folio.services.exceptions;
 
-import org.folio.rest.jaxrs.model.Record;
-
 import java.util.List;
+import org.folio.rest.jaxrs.model.Record;
 
 /**
  * This exception is thrown when an incompatible job profile is selected for an uploaded file.
@@ -20,5 +19,4 @@ public class InvalidJobProfileForFileException extends Exception {
   public List<Record> getRecords() {
     return records;
   }
-
 }

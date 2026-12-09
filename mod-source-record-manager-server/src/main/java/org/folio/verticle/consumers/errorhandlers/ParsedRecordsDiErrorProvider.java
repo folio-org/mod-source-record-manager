@@ -2,6 +2,7 @@ package org.folio.verticle.consumers.errorhandlers;
 
 import com.google.common.collect.Lists;
 import io.vertx.core.Future;
+import java.util.List;
 import org.folio.dataimport.util.ConnectionParams;
 import org.folio.rest.jaxrs.model.RawRecordsDto;
 import org.folio.rest.jaxrs.model.Record;
@@ -10,8 +11,6 @@ import org.folio.services.ChangeEngineServiceImpl;
 import org.folio.services.JobExecutionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 @Component
 public class ParsedRecordsDiErrorProvider {
@@ -22,7 +21,8 @@ public class ParsedRecordsDiErrorProvider {
   private final ChangeEngineServiceImpl changeEngineService;
 
   @Autowired
-  public ParsedRecordsDiErrorProvider(JobExecutionService jobExecutionService, ChangeEngineServiceImpl changeEngineService) {
+  public ParsedRecordsDiErrorProvider(JobExecutionService jobExecutionService,
+                                      ChangeEngineServiceImpl changeEngineService) {
     this.jobExecutionService = jobExecutionService;
     this.changeEngineService = changeEngineService;
   }
@@ -30,20 +30,21 @@ public class ParsedRecordsDiErrorProvider {
   /**
    * Get parsed records from initial records in the particular chunk.
    *
-   * @param okapiParams the okapi params
+   * @param okapiParams    the okapi params
    * @param jobExecutionId the job execution id
-   * @param rawRecordsDto the raw records dto
+   * @param rawRecordsDto  the raw records dto
    * @return list of parsed records
    */
   public Future<List<Record>> getParsedRecordsFromInitialRecords(ConnectionParams okapiParams,
-                                                         String jobExecutionId,
-                                                         RawRecordsDto rawRecordsDto) {
+                                                                 String jobExecutionId,
+                                                                 RawRecordsDto rawRecordsDto) {
     return jobExecutionService.getJobExecutionById(jobExecutionId, okapiParams.getTenantId())
       .compose(jobExecutionOptional -> {
         if (jobExecutionOptional.isPresent()) {
           RecordsMetadata.ContentType contentType = rawRecordsDto.getRecordsMetadata().getContentType();
-          return Future.succeededFuture(changeEngineService.getParsedRecordsFromInitialRecords(rawRecordsDto.getInitialRecords(),
-            contentType, jobExecutionOptional.get(), false, ERROR_SOURCE_CHUNK_ID));
+          return Future.succeededFuture(
+            changeEngineService.getParsedRecordsFromInitialRecords(rawRecordsDto.getInitialRecords(),
+              contentType, jobExecutionOptional.get(), false, ERROR_SOURCE_CHUNK_ID));
         }
         return Future.succeededFuture(Lists.newArrayList());
       });

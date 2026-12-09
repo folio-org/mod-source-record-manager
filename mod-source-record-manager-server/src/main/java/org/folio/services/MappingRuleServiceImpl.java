@@ -1,25 +1,22 @@
 package org.folio.services;
 
+import com.google.common.io.Resources;
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import io.vertx.core.json.JsonObject;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.function.Function;
-
 import javax.ws.rs.BadRequestException;
 import javax.ws.rs.InternalServerErrorException;
-
-import com.google.common.io.Resources;
-import io.vertx.core.Future;
-import io.vertx.core.Promise;
-import io.vertx.core.json.JsonObject;
 import lombok.extern.log4j.Log4j2;
-import org.springframework.stereotype.Service;
-
 import org.folio.Record;
 import org.folio.dao.MappingRuleDao;
 import org.folio.services.entity.MappingRuleCacheKey;
+import org.springframework.stereotype.Service;
 
 @Log4j2
 @Service
@@ -29,6 +26,7 @@ public class MappingRuleServiceImpl implements MappingRuleService {
   private static final String DEFAULT_BIB_RULES_PATH = "rules/marc_bib_rules.json";
   private static final String DEFAULT_HOLDINGS_RULES_PATH = "rules/marc_holdings_rules.json";
   private static final String DEFAULT_AUTHORITY_RULES_PATH = "rules/marc_authority_rules.json";
+
   private final MappingRuleDao mappingRuleDao;
   private final MappingRuleCache mappingRuleCache;
 
@@ -51,16 +49,7 @@ public class MappingRuleServiceImpl implements MappingRuleService {
     if (optionalRules.isPresent()) {
       String rules = optionalRules.get();
       if (isValidJson(rules)) {
-        mappingRuleDao.get(recordType, tenantId)
-          .compose(saveRulesIfNotExist(recordType, tenantId, rules))
-          .onComplete(ar -> {
-            if (ar.failed()) {
-              log.warn("saveDefaultRules:: Can not save rules for tenant {}", tenantId, ar.cause());
-              promise.fail(ar.cause());
-            } else {
-              promise.complete();
-            }
-          });
+        saveRules(recordType, tenantId, rules, promise);
       } else {
         String errorMessage = "Can not work with rules in non-JSON format";
         log.warn(errorMessage);
@@ -79,30 +68,15 @@ public class MappingRuleServiceImpl implements MappingRuleService {
     return update(rules, recordType, tenantId, false);
   }
 
-  @Override
-  public Future<JsonObject> internalUpdate(String rules, Record.RecordType recordType, String tenantId) {
-    return update(rules, recordType, tenantId, true);
-  }
-
   private Future<JsonObject> update(String rules, Record.RecordType recordType, String tenantId, boolean internal) {
     Promise<JsonObject> promise = Promise.promise();
     rejectUnsupportedType(recordType, promise, internal);
     return promise.future().compose(v -> updateRules(rules, recordType, tenantId));
   }
 
-  private Future<JsonObject> updateRules(String rules, Record.RecordType recordType, String tenantId) {
-    Promise<JsonObject> promise = Promise.promise();
-    if (isValidJson(rules)) {
-      MappingRuleCacheKey cacheKey = new MappingRuleCacheKey(tenantId, recordType);
-      mappingRuleDao.update(new JsonObject(rules), recordType, tenantId)
-        .onSuccess(updatedRules -> mappingRuleCache.put(cacheKey, updatedRules))
-        .onComplete(promise);
-    } else {
-      String errorMessage = "Can not update rules in non-JSON format";
-      log.warn(errorMessage);
-      promise.fail(new BadRequestException(errorMessage));
-    }
-    return promise.future();
+  @Override
+  public Future<JsonObject> internalUpdate(String rules, Record.RecordType recordType, String tenantId) {
+    return update(rules, recordType, tenantId, true);
   }
 
   @Override
@@ -116,6 +90,34 @@ public class MappingRuleServiceImpl implements MappingRuleService {
       String errorMessage = "No rules found in resources";
       log.warn(errorMessage);
       promise.fail(new InternalServerErrorException(errorMessage));
+    }
+    return promise.future();
+  }
+
+  private void saveRules(Record.RecordType recordType, String tenantId, String rules, Promise<Void> promise) {
+    mappingRuleDao.get(recordType, tenantId)
+      .compose(saveRulesIfNotExist(recordType, tenantId, rules))
+      .onComplete(ar -> {
+        if (ar.failed()) {
+          log.warn("saveDefaultRules:: Can not save rules for tenant {}", tenantId, ar.cause());
+          promise.fail(ar.cause());
+        } else {
+          promise.complete();
+        }
+      });
+  }
+
+  private Future<JsonObject> updateRules(String rules, Record.RecordType recordType, String tenantId) {
+    Promise<JsonObject> promise = Promise.promise();
+    if (isValidJson(rules)) {
+      MappingRuleCacheKey cacheKey = new MappingRuleCacheKey(tenantId, recordType);
+      mappingRuleDao.update(new JsonObject(rules), recordType, tenantId)
+        .onSuccess(updatedRules -> mappingRuleCache.put(cacheKey, updatedRules))
+        .onComplete(promise);
+    } else {
+      String errorMessage = "Can not update rules in non-JSON format";
+      log.warn(errorMessage);
+      promise.fail(new BadRequestException(errorMessage));
     }
     return promise.future();
   }
@@ -144,7 +146,8 @@ public class MappingRuleServiceImpl implements MappingRuleService {
     return optionalRules;
   }
 
-  private void rejectUnsupportedType(Record.RecordType recordType, Promise<JsonObject> promise, boolean internalUpdate) {
+  private void rejectUnsupportedType(Record.RecordType recordType, Promise<JsonObject> promise,
+                                     boolean internalUpdate) {
     log.debug("rejectUnsupportedType:: recordType {}", recordType);
     if (recordType == Record.RecordType.MARC_AUTHORITY && !internalUpdate) {
       String errorMessage = "Can't edit MARC Authority default mapping rules";
@@ -156,7 +159,7 @@ public class MappingRuleServiceImpl implements MappingRuleService {
   }
 
   /**
-   * Returns true if given String is valid JSON
+   * Returns true if given String is valid JSON.
    *
    * @param json given string
    * @return true if given String is valid JSON, false if non-valid
@@ -172,7 +175,7 @@ public class MappingRuleServiceImpl implements MappingRuleService {
   }
 
   /**
-   * Returns Optional with found resource
+   * Returns Optional with found resource.
    *
    * @param path path to file from resources
    * @return optional with resource, empty if no file in resources

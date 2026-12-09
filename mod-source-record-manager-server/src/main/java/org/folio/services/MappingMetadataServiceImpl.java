@@ -8,6 +8,11 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.Json;
 import io.vertx.core.json.JsonObject;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
+import javax.ws.rs.NotFoundException;
 import lombok.extern.log4j.Log4j2;
 import org.folio.Record;
 import org.folio.dao.MappingParamsSnapshotDao;
@@ -19,12 +24,6 @@ import org.folio.services.mappers.processor.MappingParametersProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-
-import javax.ws.rs.NotFoundException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.TimeUnit;
 
 @Log4j2
 @Service
@@ -116,12 +115,66 @@ public class MappingMetadataServiceImpl implements MappingMetadataService {
       });
   }
 
+  @Override
+  public Future<MappingMetadataDto> getMappingMetadataDtoByRecordType(Record.RecordType recordType,
+                                                                      ConnectionParams okapiParams) {
+    return Future.all(mappingParametersProvider.get(recordType.value(), okapiParams),
+        retrieveMappingRulesByRecordType(recordType, okapiParams.getTenantId()))
+      .compose(res -> Future.succeededFuture(new MappingMetadataDto()
+        .withMappingParams(Json.encode(res.resultAt(0)))
+        .withMappingRules(((JsonObject) res.resultAt(1)).encode())));
+  }
+
+  @Override
+  public Future<MappingParameters> saveMappingParametersSnapshot(String jobExecutionId, ConnectionParams okapiParams) {
+    log.debug("saveMappingParametersSnapshot:: Saving MappingParameters snapshot for jobExecutionId: '{}'",
+      jobExecutionId);
+    return mappingParametersProvider.get(jobExecutionId, okapiParams)
+      .compose(mappingParameters -> {
+        log.debug("Attempting to save MappingParameters snapshot to DB for jobExecutionId: '{}'", jobExecutionId);
+        return mappingParamsSnapshotDao.save(mappingParameters, jobExecutionId, okapiParams.getTenantId())
+          .map(mappingParameters);
+      })
+      .onSuccess(mappingParameters -> {
+        if (mappingParameters != null) {
+          log.debug("Successfully saved MappingParameters snapshot to DB for jobExecutionId: '{}'. Updating cache.",
+            jobExecutionId);
+          mappingParamsCache.put(jobExecutionId, CompletableFuture.completedFuture(mappingParameters));
+        }
+      }).onFailure(
+        throwable -> log.error("Failed to save MappingParameters snapshot for jobExecutionId: '{}'", jobExecutionId,
+          throwable));
+  }
+
+  @Override
+  public Future<JsonObject> saveMappingRulesSnapshot(String jobExecutionId, String recordType, String tenantId) {
+    log.debug("saveMappingRulesSnapshot:: Saving MappingRules snapshot for jobExecutionId: '{}', "
+              + "recordType: '{}', tenantId: '{}'", jobExecutionId, recordType, tenantId);
+
+    return mappingRuleService.get(Record.RecordType.fromValue(recordType), tenantId)
+      .map(rulesOptional -> rulesOptional.orElseThrow(() ->
+        new NotFoundException(String.format("Mapping rules are not found for tenant id '%s'", tenantId))))
+      .compose(rules -> {
+        log.debug("Attempting to save MappingRules to DB for jobExecutionId: '{}'", jobExecutionId);
+        return mappingRulesSnapshotDao.save(rules, jobExecutionId, tenantId)
+          .map(rules);
+      }).onSuccess(mappingRules -> {
+        if (mappingRules != null) {
+          log.debug("Successfully saved MappingRules to DB for jobExecutionId: '{}'. Updating cache.", jobExecutionId);
+          mappingRulesCache.put(jobExecutionId, CompletableFuture.completedFuture(mappingRules));
+        }
+      })
+      .onFailure(throwable ->
+        log.error("Failed to save MappingRules for jobExecutionId: '{}'", jobExecutionId, throwable));
+  }
+
   private CompletableFuture<MappingParameters> loadMappingParams(String jobExecutionId, ConnectionParams okapiParams) {
     log.debug("loadMappingParams:: Loading Mapping Params from source for jobExecutionId: '{}'", jobExecutionId);
     return retrieveMappingParameters(jobExecutionId, okapiParams)
       .onFailure(t -> {
         if (!(t instanceof NotFoundException)) {
-          log.error("loadMappingParams:: Failed to load mapping parameters for jobExecutionId: '{}'", jobExecutionId, t);
+          log.error("loadMappingParams:: Failed to load mapping parameters for jobExecutionId: '{}'",
+            jobExecutionId, t);
         } else {
           log.warn("loadMappingParams:: Mapping parameters not found for jobExecutionId: '{}'", jobExecutionId);
         }
@@ -144,65 +197,21 @@ public class MappingMetadataServiceImpl implements MappingMetadataService {
       .toCompletableFuture();
   }
 
-  @Override
-  public Future<MappingMetadataDto> getMappingMetadataDtoByRecordType(Record.RecordType recordType,
-                                                                      ConnectionParams okapiParams) {
-    return Future.all(mappingParametersProvider.get(recordType.value(), okapiParams),
-      retrieveMappingRulesByRecordType(recordType, okapiParams.getTenantId()))
-        .compose(res -> Future.succeededFuture(new MappingMetadataDto()
-          .withMappingParams(Json.encode(res.resultAt(0)))
-          .withMappingRules(((JsonObject) res.resultAt(1)).encode())));
-  }
-
-  @Override
-  public Future<MappingParameters> saveMappingParametersSnapshot(String jobExecutionId, ConnectionParams okapiParams) {
-    log.debug("saveMappingParametersSnapshot:: Saving MappingParameters snapshot for jobExecutionId: '{}'", jobExecutionId);
-    return mappingParametersProvider.get(jobExecutionId, okapiParams)
-      .compose(mappingParameters -> {
-        log.debug("Attempting to save MappingParameters snapshot to DB for jobExecutionId: '{}'", jobExecutionId);
-        return mappingParamsSnapshotDao.save(mappingParameters, jobExecutionId, okapiParams.getTenantId())
-          .map(mappingParameters);
-      })
-      .onSuccess(mappingParameters -> {
-        if (mappingParameters != null) {
-          log.debug("Successfully saved MappingParameters snapshot to DB for jobExecutionId: '{}'. Updating cache.", jobExecutionId);
-          mappingParamsCache.put(jobExecutionId, CompletableFuture.completedFuture(mappingParameters));
-        }
-      }).onFailure(throwable -> log.error("Failed to save MappingParameters snapshot for jobExecutionId: '{}'", jobExecutionId, throwable));
-  }
-
-  @Override
-  public Future<JsonObject> saveMappingRulesSnapshot(String jobExecutionId, String recordType, String tenantId) {
-    log.debug("saveMappingRulesSnapshot:: Saving MappingRules snapshot for jobExecutionId: '{}', recordType: '{}', tenantId: '{}'",
-      jobExecutionId, recordType, tenantId);
-
-    return mappingRuleService.get(Record.RecordType.fromValue(recordType), tenantId)
-      .map(rulesOptional -> rulesOptional.orElseThrow(() ->
-        new NotFoundException(String.format("Mapping rules are not found for tenant id '%s'", tenantId))))
-      .compose(rules -> {
-        log.debug("Attempting to save MappingRules to DB for jobExecutionId: '{}'", jobExecutionId);
-        return mappingRulesSnapshotDao.save(rules, jobExecutionId, tenantId)
-          .map(rules);
-      }).onSuccess(mappingRules -> {
-        if (mappingRules != null) {
-          log.debug("Successfully saved MappingRules to DB for jobExecutionId: '{}'. Updating cache.", jobExecutionId);
-          mappingRulesCache.put(jobExecutionId, CompletableFuture.completedFuture(mappingRules));
-        }
-      }).onFailure(throwable -> log.error("Failed to save MappingRules for jobExecutionId: '{}'", jobExecutionId, throwable));
-  }
-
   private Future<MappingParameters> retrieveMappingParameters(String jobExecutionId, ConnectionParams okapiParams) {
-    log.debug("retrieveMappingParameters:: Retrieving MappingParameters snapshot for jobExecutionId: '{}'", jobExecutionId);
+    log.debug("retrieveMappingParameters:: Retrieving MappingParameters snapshot for jobExecutionId: '{}'",
+      jobExecutionId);
     return mappingParamsSnapshotDao.getByJobExecutionId(jobExecutionId, okapiParams.getTenantId())
       .map(mappingParamsOptional -> mappingParamsOptional.orElseThrow(() ->
-        new NotFoundException(String.format("Mapping parameters snapshot is not found for JobExecution '%s'", jobExecutionId))));
+        new NotFoundException(
+          String.format("Mapping parameters snapshot is not found for JobExecution '%s'", jobExecutionId))));
   }
 
   private Future<JsonObject> retrieveMappingRules(String jobExecutionId, String tenantId) {
     log.debug("retrieveMappingRules:: Retrieving MappingRules snapshot for jobExecutionId: '{}'", jobExecutionId);
     return mappingRulesSnapshotDao.getByJobExecutionId(jobExecutionId, tenantId)
       .map(rulesOptional -> rulesOptional.orElseThrow(() ->
-        new NotFoundException(String.format("Mapping rules snapshot is not found for JobExecution '%s'", jobExecutionId))));
+        new NotFoundException(
+          String.format("Mapping rules snapshot is not found for JobExecution '%s'", jobExecutionId))));
   }
 
   private Future<JsonObject> retrieveMappingRulesByRecordType(Record.RecordType recordType, String tenantId) {

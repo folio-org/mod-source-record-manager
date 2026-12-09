@@ -12,7 +12,9 @@ public class IncomingRecordServiceImpl implements IncomingRecordService {
 
   private final IncomingRecordDao incomingRecordDao;
 
-  public IncomingRecordServiceImpl(IncomingRecordDao incomingRecordDao) { this.incomingRecordDao = incomingRecordDao; }
+  public IncomingRecordServiceImpl(IncomingRecordDao incomingRecordDao) {
+    this.incomingRecordDao = incomingRecordDao;
+  }
 
   @Override
   public Future<Optional<IncomingRecord>> getById(String id, String tenantId) {

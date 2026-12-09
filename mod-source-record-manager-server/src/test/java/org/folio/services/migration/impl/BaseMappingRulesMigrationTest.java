@@ -1,5 +1,6 @@
 package org.folio.services.migration.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.folio.Record.RecordType.MARC_AUTHORITY;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -18,13 +19,13 @@ import java.util.Optional;
 import java.util.UUID;
 import org.folio.Record;
 import org.folio.services.MappingRuleService;
-import org.junit.Assert;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.mockito.junit.MockitoJUnitRunner;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.junit.jupiter.MockitoExtension;
 
-@RunWith(MockitoJUnitRunner.class)
-public class BaseMappingRulesMigrationTest {
+@ExtendWith(MockitoExtension.class)
+class BaseMappingRulesMigrationTest {
 
   private static final String TENANT_ID = "test";
   private static final String UPDATED_RULES = "updated rules";
@@ -38,71 +39,109 @@ public class BaseMappingRulesMigrationTest {
   private final TestBaseMappingRulesMigration migration = new TestBaseMappingRulesMigration(MARC_AUTHORITY,
     ORDER, DESCRIPTION, MIGRATION_ID, mappingRuleService);
 
+  @DisplayName("should not update rules when no mapping rules exist")
   @Test
-  public void migrateShouldDoNothingIfNoRulesExist() {
+  void shouldNotUpdateRules_whenNoRulesExist() {
+    // given
     when(mappingRuleService.get(MARC_AUTHORITY, TENANT_ID))
       .thenReturn(Future.succeededFuture(Optional.empty()));
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService, never()).internalUpdate(anyString(), eq(MARC_AUTHORITY), eq(TENANT_ID));
-      Assert.assertTrue(ar.succeeded());
-    });
+    // when
+    var result = migration.migrate(TENANT_ID);
+
+    // then
+    assertThat(result.succeeded()).isTrue();
+    verify(mappingRuleService, never()).internalUpdate(anyString(), eq(MARC_AUTHORITY), eq(TENANT_ID));
   }
 
+  @DisplayName("should save updated rules when mapping rules exist")
   @Test
-  public void migrateShouldUpdateRulesIfRulesExist() {
+  void shouldSaveUpdatedRules_whenRulesExist() {
+    // given
     when(mappingRuleService.get(MARC_AUTHORITY, TENANT_ID))
       .thenReturn(Future.succeededFuture(Optional.of(new JsonObject())));
     when(mappingRuleService.internalUpdate(UPDATED_RULES, MARC_AUTHORITY, TENANT_ID))
       .thenReturn(Future.succeededFuture());
 
-    migration.migrate(TENANT_ID).onComplete(ar -> {
-      verify(mappingRuleService).internalUpdate(UPDATED_RULES, MARC_AUTHORITY, TENANT_ID);
-      Assert.assertTrue(ar.succeeded());
-    });
+    // when
+    var result = migration.migrate(TENANT_ID);
+
+    // then
+    assertThat(result.succeeded()).isTrue();
+    verify(mappingRuleService).internalUpdate(UPDATED_RULES, MARC_AUTHORITY, TENANT_ID);
   }
 
+  @DisplayName("should return the order given to the constructor")
   @Test
-  public void getOrderShouldReturnCorrectOrder() {
-    Assert.assertEquals(ORDER, migration.getOrder());
+  void shouldReturnOrder_whenRequested() {
+    // when
+    var order = migration.getOrder();
+
+    // then
+    assertThat(order).isEqualTo(ORDER);
   }
 
+  @DisplayName("should return the description given to the constructor")
   @Test
-  public void getDescriptionShouldReturnCorrectDescription() {
-    Assert.assertEquals(DESCRIPTION, migration.getDescription());
+  void shouldReturnDescription_whenRequested() {
+    // when
+    var description = migration.getDescription();
+
+    // then
+    assertThat(description).isEqualTo(DESCRIPTION);
   }
 
+  @DisplayName("should add field when tag does not exist")
   @Test
-  public void addFieldIfNotExistsShouldAddIfFieldDoesNotExist() {
+  void shouldAddField_whenTagDoesNotExist() {
+    // given
     var rules = spy(new JsonObject());
     var field = new JsonObject();
+
+    // when
     migration.addFieldIfNotExists(rules, TAG, field);
+
+    // then
     verify(rules).put(TAG, JsonArray.of(field));
   }
 
+  @DisplayName("should not add field when tag already exists")
   @Test
-  public void addFieldIfNotExistsShouldNotAddFieldIfFieldExists() {
+  void shouldNotAddField_whenTagExists() {
+    // given
     var rules = spy(new JsonObject().put(TAG, new JsonObject()));
     var field = new JsonObject();
+
+    // when
     migration.addFieldIfNotExists(rules, TAG, field);
+
+    // then
     verify(rules, never()).put(TAG, JsonArray.of(field));
   }
 
+  @DisplayName("should create field from target, description, subfields and rules")
   @Test
-  public void createFieldShouldCreateField() {
+  void shouldCreateField_whenAllPartsGiven() {
+    // given
     var target = "some target";
     var description = "some description";
     var subfields = new JsonArray();
     var rules = new JsonArray();
+
+    // when
     var field = migration.createField(target, description, subfields, rules);
-    Assert.assertEquals(target, field.getString(TARGET));
-    Assert.assertEquals(description, field.getString("description"));
-    Assert.assertEquals(subfields, field.getJsonArray("subfield"));
-    Assert.assertEquals(rules, field.getJsonArray("rules"));
+
+    // then
+    assertThat(field.getString(TARGET)).isEqualTo(target);
+    assertThat(field.getString("description")).isEqualTo(description);
+    assertThat(field.getJsonArray("subfield")).isEqualTo(subfields);
+    assertThat(field.getJsonArray("rules")).isEqualTo(rules);
   }
 
+  @DisplayName("should sort rules by tag when tags are unordered")
   @Test
-  public void sortRulesShouldSortRules() {
+  void shouldSortRulesByTag_whenTagsAreUnordered() {
+    // given
     var namedEventTag = "147";
     var namedEventFields = JsonArray.of(new JsonObject().put(TARGET, "namedEvent"));
     var generalSubdivisionTag = "180";
@@ -110,15 +149,19 @@ public class BaseMappingRulesMigrationTest {
     var rules = new JsonObject();
     rules.put(generalSubdivisionTag, generalSubdivisionFields);
     rules.put(namedEventTag, namedEventFields);
+
+    // when
     var sortedRules = migration.sortRules(rules);
+
+    // then
     var sortedTags = sortedRules.stream()
       .map(Map.Entry::getKey)
       .toList();
     var sortedFields = sortedRules.stream()
       .map(Map.Entry::getValue)
       .toList();
-    Assert.assertEquals(List.of(namedEventTag, generalSubdivisionTag), sortedTags);
-    Assert.assertEquals(List.of(namedEventFields, generalSubdivisionFields), sortedFields);
+    assertThat(sortedTags).isEqualTo(List.of(namedEventTag, generalSubdivisionTag));
+    assertThat(sortedFields).isEqualTo(List.of(namedEventFields, generalSubdivisionFields));
   }
 
   private static final class TestBaseMappingRulesMigration extends BaseMappingRulesMigration {

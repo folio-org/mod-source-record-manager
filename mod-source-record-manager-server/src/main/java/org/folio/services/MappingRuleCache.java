@@ -1,24 +1,22 @@
 package org.folio.services;
 
-import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-
 import com.github.benmanes.caffeine.cache.AsyncLoadingCache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import lombok.extern.log4j.Log4j2;
+import org.folio.dao.MappingRuleDao;
+import org.folio.services.entity.MappingRuleCacheKey;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import org.folio.dao.MappingRuleDao;
-import org.folio.services.entity.MappingRuleCacheKey;
-
 /**
- * In-memory cache for the mapping rules
+ * In-memory cache for the mapping rules.
  */
 @Log4j2
 @Component
@@ -33,24 +31,9 @@ public class MappingRuleCache {
       .buildAsync((key, executor) -> loadMappingRules(key, executor, mappingRuleDao));
   }
 
-  private CompletableFuture<Optional<JsonObject>> loadMappingRules(MappingRuleCacheKey key, Executor executor,
-                                                                   MappingRuleDao mappingRuleDao) {
-    CompletableFuture<Optional<JsonObject>> future = new CompletableFuture<>();
-    executor.execute(() -> mappingRuleDao.get(key.getRecordType(), key.getTenantId())
-      .map(optional -> optional.isPresent() ? optional : Optional.of(new JsonObject()))
-      .onComplete(ar -> {
-        if (ar.failed()) {
-          log.warn("loadMappingRules:: Failed to load mapping rules for tenant '{}' from data base", key.getTenantId(), ar.cause());
-          future.completeExceptionally(ar.cause());
-          return;
-        }
-        future.complete(ar.result());
-      }));
-    return future;
-  }
-
   /**
-   * Returns mapping rules associated with specified tenant id
+   * Returns mapping rules associated with specified tenant id.
+   *
    * @param key contains tenantId and recordType
    * @return optional with mapping rules
    */
@@ -67,11 +50,29 @@ public class MappingRuleCache {
   }
 
   /**
-   * Saves mapping rules in this cache for the specified tenant id
-   * @param key contains tenantId and recordType
-   * @param mappingRules  mapping rules
+   * Saves mapping rules in this cache for the specified tenant id.
+   *
+   * @param key          contains tenantId and recordType
+   * @param mappingRules mapping rules
    */
   public void put(MappingRuleCacheKey key, JsonObject mappingRules) {
     cache.put(key, CompletableFuture.completedFuture(Optional.of(mappingRules)));
+  }
+
+  private CompletableFuture<Optional<JsonObject>> loadMappingRules(MappingRuleCacheKey key, Executor executor,
+                                                                   MappingRuleDao mappingRuleDao) {
+    CompletableFuture<Optional<JsonObject>> future = new CompletableFuture<>();
+    executor.execute(() -> mappingRuleDao.get(key.getRecordType(), key.getTenantId())
+      .map(optional -> optional.isPresent() ? optional : Optional.of(new JsonObject()))
+      .onComplete(ar -> {
+        if (ar.failed()) {
+          log.warn("loadMappingRules:: Failed to load mapping rules for tenant '{}' from data base", key.getTenantId(),
+            ar.cause());
+          future.completeExceptionally(ar.cause());
+          return;
+        }
+        future.complete(ar.result());
+      }));
+    return future;
   }
 }

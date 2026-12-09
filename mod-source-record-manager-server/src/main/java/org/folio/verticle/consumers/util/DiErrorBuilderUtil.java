@@ -1,43 +1,42 @@
 package org.folio.verticle.consumers.util;
 
+import static org.folio.dataimport.util.DataImportContextKeys.INCOMING_RECORD_ID;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
+
 import io.vertx.core.json.Json;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
-import org.apache.commons.lang3.StringUtils;
-import org.folio.DataImportEventPayload;
-import org.folio.dataimport.util.ConnectionParams;
-import org.folio.rest.jaxrs.model.ParsedRecord;
-import org.folio.rest.jaxrs.model.Record;
-import org.folio.services.util.RecordConversionUtil;
-import org.folio.verticle.consumers.errorhandlers.RawMarcChunksErrorHandler;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
+import org.apache.commons.lang3.StringUtils;
+import org.folio.DataImportEventPayload;
+import org.folio.dataimport.util.ConnectionParams;
+import org.folio.dataimport.util.DataImportContextKeys;
+import org.folio.rest.jaxrs.model.ParsedRecord;
+import org.folio.rest.jaxrs.model.Record;
+import org.folio.services.util.RecordConversionUtil;
 
 /**
- * Util class for processing data-import errors for different types
+ * Util class for processing data-import errors for different types.
+ *
  * @author Volodymyr_Rohach
  */
 public final class DiErrorBuilderUtil {
 
-  public static final String INCOMING_RECORD_ID_KEY = "INCOMING_RECORD_ID";
+  private static final String FIELDS = "fields";
 
   private DiErrorBuilderUtil() {
 
   }
 
-  private static final String FIELDS = "fields";
-
   public static DataImportEventPayload prepareDiErrorEventPayload(Throwable throwable,
                                                                   ConnectionParams okapiParams,
                                                                   String jobExecutionId, Record currentRecord) {
     HashMap<String, String> context = new HashMap<>();
-    context.put(RawMarcChunksErrorHandler.ERROR_KEY, throwable.getMessage());
+    context.put(DataImportContextKeys.ERROR, throwable.getMessage());
     context.put(RecordConversionUtil.getEntityType(currentRecord).value(), Json.encode(currentRecord));
-    context.put(INCOMING_RECORD_ID_KEY, currentRecord.getId());
+    context.put(INCOMING_RECORD_ID, currentRecord.getId());
 
     return new DataImportEventPayload()
       .withEventType(DI_ERROR.value())
@@ -48,8 +47,10 @@ public final class DiErrorBuilderUtil {
       .withContext(context);
   }
 
-  public static DataImportEventPayload makeLightweightPayload(Record currentRecord, String newRecordContent, DataImportEventPayload payload) {
-    currentRecord.setParsedRecord(StringUtils.isBlank(newRecordContent) ? null : new ParsedRecord().withContent(newRecordContent));
+  public static DataImportEventPayload makeLightweightPayload(Record currentRecord, String newRecordContent,
+                                                              DataImportEventPayload payload) {
+    currentRecord.setParsedRecord(
+      StringUtils.isBlank(newRecordContent) ? null : new ParsedRecord().withContent(newRecordContent));
     currentRecord.setRawRecord(null);
     payload.setProfileSnapshot(null);
     payload.getContext().put(RecordConversionUtil.getEntityType(currentRecord).value(), Json.encode(currentRecord));
@@ -75,7 +76,6 @@ public final class DiErrorBuilderUtil {
               .add(new JsonObject()
                 .put(titleFieldTag, titleField))).encode();
         }
-
       }
     }
     return null;

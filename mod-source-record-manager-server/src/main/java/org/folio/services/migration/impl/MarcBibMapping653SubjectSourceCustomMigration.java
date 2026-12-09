@@ -41,13 +41,7 @@ public class MarcBibMapping653SubjectSourceCustomMigration extends BaseMappingRu
         continue;
       }
 
-      int srcIdx = -1;
-      for (int j = 0; j < entityList.size(); j++) {
-        if (SUBJECTS_SOURCE_ID.equals(entityList.getJsonObject(j).getString("target"))) {
-          srcIdx = j;
-          break;
-        }
-      }
+      int srcIdx = findSubjectSourceIndex(entityList);
 
       if (srcIdx >= 0) {
         entityList.set(srcIdx, sourceNotSpecifiedEntity);
@@ -58,6 +52,15 @@ public class MarcBibMapping653SubjectSourceCustomMigration extends BaseMappingRu
 
     log.info("Updated 653 subject source rules to '{}'", SOURCE_NOT_SPECIFIED);
     return rules.encode();
+  }
+
+  private int findSubjectSourceIndex(JsonArray entityList) {
+    for (int j = 0; j < entityList.size(); j++) {
+      if (SUBJECTS_SOURCE_ID.equals(entityList.getJsonObject(j).getString("target"))) {
+        return j;
+      }
+    }
+    return -1;
   }
 
   private JsonObject buildSourceNotSpecifiedEntity() {

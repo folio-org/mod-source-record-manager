@@ -1,5 +1,7 @@
 package org.folio.services.util;
 
+import static java.util.Objects.requireNonNull;
+
 import com.github.benmanes.caffeine.cache.RemovalCause;
 import com.github.benmanes.caffeine.cache.stats.CacheStats;
 import com.github.benmanes.caffeine.cache.stats.StatsCounter;
@@ -7,10 +9,8 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Tag;
 import org.folio.okapi.common.MetricsUtil;
 
-import static java.util.Objects.requireNonNull;
-
 /**
- * StatsCounter that is a bridge to RMB's metrics collection system
+ * StatsCounter that is a bridge to RMB's metrics collection system.
  */
 public class CaffeineStatsCounter implements StatsCounter {
   private final Counter hitCount;
@@ -25,13 +25,13 @@ public class CaffeineStatsCounter implements StatsCounter {
     if (!MetricsUtil.isEnabled()) {
       throw new RuntimeException("Metrics is not enabled for RMB");
     }
-    hitCount = MetricsUtil.recordCounter(cacheName+".hitCount", tags);
-    missCount = MetricsUtil.recordCounter(cacheName+".missCount", tags);
-    loadSuccessCount = MetricsUtil.recordCounter(cacheName+".loadSuccessCount", tags);
-    loadFailureCount = MetricsUtil.recordCounter(cacheName+".loadFailureCount", tags);
-    totalLoadTime = MetricsUtil.recordCounter(cacheName+".totalLoadTime", tags);
-    evictionCount = MetricsUtil.recordCounter(cacheName+".evictionCount", tags);
-    evictionWeight = MetricsUtil.recordCounter(cacheName+".evictionWeight", tags);
+    hitCount = MetricsUtil.recordCounter(cacheName + ".hitCount", tags);
+    missCount = MetricsUtil.recordCounter(cacheName + ".missCount", tags);
+    loadSuccessCount = MetricsUtil.recordCounter(cacheName + ".loadSuccessCount", tags);
+    loadFailureCount = MetricsUtil.recordCounter(cacheName + ".loadFailureCount", tags);
+    totalLoadTime = MetricsUtil.recordCounter(cacheName + ".totalLoadTime", tags);
+    evictionCount = MetricsUtil.recordCounter(cacheName + ".evictionCount", tags);
+    evictionWeight = MetricsUtil.recordCounter(cacheName + ".evictionWeight", tags);
   }
 
   @Override
@@ -75,13 +75,15 @@ public class CaffeineStatsCounter implements StatsCounter {
       negativeToMaxValue((long) evictionWeight.count()));
   }
 
-  /** Returns {@code value}, if non-negative. Otherwise, returns {@link Long#MAX_VALUE}. */
-  private static long negativeToMaxValue(long value) {
-    return (value >= 0) ? value : Long.MAX_VALUE;
-  }
-
   @Override
   public String toString() {
     return snapshot().toString();
+  }
+
+  /**
+   * Returns {@code value}, if non-negative. Otherwise, returns {@link Long#MAX_VALUE}.
+   */
+  private static long negativeToMaxValue(long value) {
+    return (value >= 0) ? value : Long.MAX_VALUE;
   }
 }

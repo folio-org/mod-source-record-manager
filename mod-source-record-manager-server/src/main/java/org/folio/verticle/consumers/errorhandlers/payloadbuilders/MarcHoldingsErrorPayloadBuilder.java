@@ -1,13 +1,13 @@
 package org.folio.verticle.consumers.errorhandlers.payloadbuilders;
 
+import static org.folio.rest.jaxrs.model.Record.RecordType.MARC_HOLDING;
+
 import io.vertx.core.Future;
 import org.folio.DataImportEventPayload;
 import org.folio.dataimport.util.ConnectionParams;
 import org.folio.rest.jaxrs.model.Record;
 import org.folio.verticle.consumers.util.DiErrorBuilderUtil;
 import org.springframework.stereotype.Component;
-
-import static org.folio.rest.jaxrs.model.Record.RecordType.MARC_HOLDING;
 
 @Component
 public class MarcHoldingsErrorPayloadBuilder implements DiErrorPayloadBuilder {
@@ -21,7 +21,8 @@ public class MarcHoldingsErrorPayloadBuilder implements DiErrorPayloadBuilder {
                                                           ConnectionParams okapiParams,
                                                           String jobExecutionId,
                                                           Record currentRecord) {
-    DataImportEventPayload diErrorPayload = DiErrorBuilderUtil.prepareDiErrorEventPayload(throwable, okapiParams, jobExecutionId, currentRecord);
+    DataImportEventPayload diErrorPayload =
+      DiErrorBuilderUtil.prepareDiErrorEventPayload(throwable, okapiParams, jobExecutionId, currentRecord);
     return Future.succeededFuture(DiErrorBuilderUtil.makeLightweightPayload(currentRecord, null, diErrorPayload));
   }
 }

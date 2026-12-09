@@ -1,8 +1,17 @@
 package org.folio.services;
 
+import static org.folio.rest.jaxrs.model.ProfileType.ACTION_PROFILE;
+import static org.folio.rest.jaxrs.model.ProfileType.MAPPING_PROFILE;
+import static org.folio.rest.jaxrs.model.ProfileType.MATCH_PROFILE;
+
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.pgclient.PgException;
+import java.util.Collection;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import javax.ws.rs.NotFoundException;
 import lombok.extern.log4j.Log4j2;
 import org.apache.commons.collections4.CollectionUtils;
 import org.folio.MappingProfile;
@@ -21,23 +30,14 @@ import org.folio.rest.jaxrs.model.RawRecordsDto;
 import org.folio.rest.jaxrs.model.StatusDto;
 import org.folio.services.exceptions.UnsupportedProfileException;
 
-import javax.ws.rs.NotFoundException;
-import java.util.Collection;
-import java.util.Date;
-import java.util.List;
-import java.util.Map;
-
-import static org.folio.rest.jaxrs.model.ProfileType.ACTION_PROFILE;
-import static org.folio.rest.jaxrs.model.ProfileType.MAPPING_PROFILE;
-import static org.folio.rest.jaxrs.model.ProfileType.MATCH_PROFILE;
-
 @Log4j2
 public abstract class AbstractChunkProcessingService implements ChunkProcessingService {
-  
-  private static final String JOB_EXECUTION_MARKED_AS_ERROR_MSG = "Couldn't update JobExecution status, JobExecution already marked as ERROR";
-  private static final String JOB_EXECUTION_MARKED_AS_CANCELLED_MSG = "Couldn't update JobExecution status, JobExecution already marked as CANCELLED";
-  public static final String UNIQUE_CONSTRAINT_VIOLATION_CODE = "23505";
 
+  public static final String UNIQUE_CONSTRAINT_VIOLATION_CODE = "23505";
+  private static final String JOB_EXECUTION_MARKED_AS_ERROR_MSG =
+    "Couldn't update JobExecution status, JobExecution already marked as ERROR";
+  private static final String JOB_EXECUTION_MARKED_AS_CANCELLED_MSG =
+    "Couldn't update JobExecution status, JobExecution already marked as CANCELLED";
   protected JobExecutionSourceChunkDao jobExecutionSourceChunkDao;
   protected JobExecutionService jobExecutionService;
 
@@ -48,13 +48,15 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
   }
 
   @Override
-  public Future<Boolean> processChunk(RawRecordsDto incomingChunk, String jobExecutionId, boolean acceptInstanceId, ConnectionParams params) {
+  public Future<Boolean> processChunk(RawRecordsDto incomingChunk, String jobExecutionId, boolean acceptInstanceId,
+                                      ConnectionParams params) {
     log.debug("AbstractChunkProcessingService:: processChunk for jobExecutionId: {}", jobExecutionId);
     prepareChunk(incomingChunk);
     return jobExecutionService.getJobExecutionById(jobExecutionId, params.getTenantId())
       .compose(optionalJobExecution -> optionalJobExecution
         .map(jobExecution -> mapJobExecution(incomingChunk, jobExecution, acceptInstanceId, params))
-        .orElse(Future.failedFuture(new NotFoundException(String.format("Couldn't find JobExecution with id %s", jobExecutionId)))));
+        .orElse(Future.failedFuture(
+          new NotFoundException(String.format("Couldn't find JobExecution with id %s", jobExecutionId)))));
   }
 
   @Override
@@ -64,7 +66,57 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
     return mapJobExecution(incomingChunk, jobExecution, false, params);
   }
 
-  private Future<Boolean> mapJobExecution(RawRecordsDto incomingChunk, JobExecution jobExecution, boolean acceptInstanceId, ConnectionParams params) {
+  /**
+   * Process chunk of RawRecords.
+   *
+   * @param incomingChunk  - chunk with raw records
+   * @param sourceChunk    - source chunk job execution
+   * @param jobExecutionId - JobExecution id
+   * @param params         - okapi connection params
+   * @return future with boolean
+   */
+  protected abstract Future<Boolean> processRawRecordsChunk(RawRecordsDto incomingChunk,
+                                                            JobExecutionSourceChunk sourceChunk,
+                                                            String jobExecutionId, boolean acceptInstanceId,
+                                                            ConnectionParams params);
+
+  /**
+   * Checks JobExecution current status and updates it if needed.
+   *
+   * @param jobExecutionId - JobExecution id
+   * @param status         - required statusDto of JobExecution
+   * @param params         - okapi connection params
+   * @return future
+   */
+  protected Future<JobExecution> checkAndUpdateJobExecutionStatusIfNecessary(String jobExecutionId, StatusDto status,
+                                                                             ConnectionParams params) {
+    return jobExecutionService.getJobExecutionById(jobExecutionId, params.getTenantId())
+      .compose(optionalJobExecution -> optionalJobExecution
+        .map(jobExecution -> {
+          log.debug("Checking JobExecution status for jobExecutionId: {}, current status: {}, required status: {}",
+            jobExecutionId, jobExecution.getStatus(), status.getStatus());
+
+          if (jobExecution.getStatus() == JobExecution.Status.ERROR) {
+            log.warn(JOB_EXECUTION_MARKED_AS_ERROR_MSG);
+            return Future.<JobExecution>failedFuture(JOB_EXECUTION_MARKED_AS_ERROR_MSG);
+          }
+          if (jobExecution.getStatus() == JobExecution.Status.CANCELLED) {
+            log.warn(JOB_EXECUTION_MARKED_AS_CANCELLED_MSG);
+            return Future.<JobExecution>failedFuture(JOB_EXECUTION_MARKED_AS_CANCELLED_MSG);
+          }
+          if (jobExecution.getStatus() == JobExecution.Status.COMMITTED) {
+            return Future.succeededFuture(jobExecution);
+          }
+          if (!status.getStatus().value().equals(jobExecution.getStatus().value())) {
+            return jobExecutionService.updateJobExecutionStatus(jobExecutionId, status, params);
+          }
+          return Future.succeededFuture(jobExecution);
+        }).orElse(Future.failedFuture(
+          new NotFoundException(String.format("Couldn't find JobExecution with id %s", jobExecutionId)))));
+  }
+
+  private Future<Boolean> mapJobExecution(RawRecordsDto incomingChunk, JobExecution jobExecution,
+                                          boolean acceptInstanceId, ConnectionParams params) {
     if (isNotSupportedJobProfileExists(jobExecution)) {
       return Future.failedFuture(new UnsupportedProfileException("Unsupported type of Job Profile."));
     }
@@ -80,9 +132,12 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
     return jobExecutionSourceChunkDao.save(sourceChunk, params.getTenantId())
       .compose(ar -> processRawRecordsChunk(incomingChunk, sourceChunk, jobExecution.getId(), acceptInstanceId, params))
       .map(true)
-      .recover(e -> e instanceof PgException pgException && pgException.getSqlState().equals(UNIQUE_CONSTRAINT_VIOLATION_CODE)
-        ? Future.failedFuture(new DuplicateEventException(String.format("Source chunk with %s id for %s jobExecution is already exists", incomingChunk.getId(), jobExecution.getId())))
-        : Future.failedFuture(e));
+      .recover(
+        e -> e instanceof PgException pgException && pgException.getSqlState().equals(UNIQUE_CONSTRAINT_VIOLATION_CODE)
+             ? Future.failedFuture(new DuplicateEventException(
+          String.format("Source chunk with %s id for %s jobExecution is already exists", incomingChunk.getId(),
+            jobExecution.getId())))
+             : Future.failedFuture(e));
   }
 
   private boolean isNotSupportedJobProfileExists(JobExecution jobExecution) {
@@ -94,14 +149,18 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
     return isExists;
   }
 
-  //Disabled SONAR check "Loops with at most one iteration should be refactored" for recursive code
-  private boolean isExistsMatchProfileToInstanceWithActionUpdateMarcBib(Collection<ProfileSnapshotWrapper> profileSnapshotWrapperList) { //NOSONAR
+  private boolean isExistsMatchProfileToInstanceWithActionUpdateMarcBib(
+    Collection<ProfileSnapshotWrapper> profileSnapshotWrapperList) {
     for (ProfileSnapshotWrapper profileSnapshotWrapper : profileSnapshotWrapperList) {
-      if ((profileSnapshotWrapper.getContentType() == MATCH_PROFILE) && (isMatchingMarcBibToInstanceRelation(profileSnapshotWrapper))) {
-        ProfileSnapshotWrapper actionProfileSnapshotWrapper = getChildSnapshotWrapperByType(profileSnapshotWrapper, ACTION_PROFILE);
+      if (profileSnapshotWrapper.getContentType() == MATCH_PROFILE
+          && isMatchingMarcBibToInstanceRelation(profileSnapshotWrapper)) {
+        ProfileSnapshotWrapper actionProfileSnapshotWrapper =
+          getChildSnapshotWrapperByType(profileSnapshotWrapper, ACTION_PROFILE);
         if (actionProfileSnapshotWrapper != null) {
-          ProfileSnapshotWrapper mappingProfileSnapshotWrapper = getChildSnapshotWrapperByType(actionProfileSnapshotWrapper, MAPPING_PROFILE);
-          if ((mappingProfileSnapshotWrapper != null) && (isMappingMarcBibToMarcBibRelation(mappingProfileSnapshotWrapper))) {
+          ProfileSnapshotWrapper mappingProfileSnapshotWrapper =
+            getChildSnapshotWrapperByType(actionProfileSnapshotWrapper, MAPPING_PROFILE);
+          if (mappingProfileSnapshotWrapper != null
+              && isMappingMarcBibToMarcBibRelation(mappingProfileSnapshotWrapper)) {
             return true;
           }
         }
@@ -132,7 +191,7 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
     if (!CollectionUtils.isEmpty(matchProfile.getMatchDetails())) {
       MatchDetail matchDetail = matchProfile.getMatchDetails().getFirst();
       isMatchingRelation = matchDetail.getIncomingRecordType() == EntityType.MARC_BIBLIOGRAPHIC
-        && matchDetail.getExistingRecordType() == EntityType.INSTANCE;
+                           && matchDetail.getExistingRecordType() == EntityType.INSTANCE;
     }
     return isMatchingRelation;
   }
@@ -140,7 +199,7 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
   private boolean isMappingMarcBibToMarcBibRelation(ProfileSnapshotWrapper profileSnapshotWrapper) {
     MappingProfile mappingProfile = extractProfile(profileSnapshotWrapper, MappingProfile.class);
     return mappingProfile.getIncomingRecordType() == EntityType.MARC_BIBLIOGRAPHIC
-      && mappingProfile.getExistingRecordType() == EntityType.MARC_BIBLIOGRAPHIC;
+           && mappingProfile.getExistingRecordType() == EntityType.MARC_BIBLIOGRAPHIC;
   }
 
   private <T> T extractProfile(ProfileSnapshotWrapper profileSnapshotWrapper, Class<T> clazz) {
@@ -158,57 +217,12 @@ public abstract class AbstractChunkProcessingService implements ChunkProcessingS
       .anyMatch(initialRecord -> initialRecord.getOrder() == null);
 
     if (rawRecordsDto.getInitialRecords() != null && isAnyRecordHasNoOrder) {
-      int firstRecordOrderOfCurrentChunk = rawRecordsDto.getRecordsMetadata().getCounter() - rawRecordsDto.getInitialRecords().size();
+      int firstRecordOrderOfCurrentChunk =
+        rawRecordsDto.getRecordsMetadata().getCounter() - rawRecordsDto.getInitialRecords().size();
 
       for (InitialRecord initialRecord : rawRecordsDto.getInitialRecords()) {
         initialRecord.setOrder(firstRecordOrderOfCurrentChunk++);
       }
     }
   }
-
-  /**
-   * Process chunk of RawRecords
-   *
-   * @param incomingChunk  - chunk with raw records
-   * @param sourceChunk    - source chunk job execution
-   * @param jobExecutionId - JobExecution id
-   * @param params         - okapi connection params
-   * @return future with boolean
-   */
-  protected abstract Future<Boolean> processRawRecordsChunk(RawRecordsDto incomingChunk, JobExecutionSourceChunk sourceChunk,
-                                                            String jobExecutionId, boolean acceptInstanceId, ConnectionParams params);
-
-  /**
-   * Checks JobExecution current status and updates it if needed
-   *
-   * @param jobExecutionId - JobExecution id
-   * @param status         - required statusDto of JobExecution
-   * @param params         - okapi connection params
-   * @return future
-   */
-  protected Future<JobExecution> checkAndUpdateJobExecutionStatusIfNecessary(String jobExecutionId, StatusDto status, ConnectionParams params) {
-    return jobExecutionService.getJobExecutionById(jobExecutionId, params.getTenantId())
-      .compose(optionalJobExecution -> optionalJobExecution
-        .map(jobExecution -> {
-          log.debug("Checking JobExecution status for jobExecutionId: {}, current status: {}, required status: {}",
-            jobExecutionId, jobExecution.getStatus(), status.getStatus());
-
-          if (jobExecution.getStatus() == JobExecution.Status.ERROR) {
-            log.warn(JOB_EXECUTION_MARKED_AS_ERROR_MSG);
-            return Future.<JobExecution>failedFuture(JOB_EXECUTION_MARKED_AS_ERROR_MSG);
-          }
-          if (jobExecution.getStatus() == JobExecution.Status.CANCELLED) {
-            log.warn(JOB_EXECUTION_MARKED_AS_CANCELLED_MSG);
-            return Future.<JobExecution>failedFuture(JOB_EXECUTION_MARKED_AS_CANCELLED_MSG);
-          }
-          if (jobExecution.getStatus() == JobExecution.Status.COMMITTED) {
-            return Future.succeededFuture(jobExecution);
-          }
-          if (!status.getStatus().value().equals(jobExecution.getStatus().value())) {
-            return jobExecutionService.updateJobExecutionStatus(jobExecutionId, status, params);
-          }
-          return Future.succeededFuture(jobExecution);
-        }).orElse(Future.failedFuture(new NotFoundException(String.format("Couldn't find JobExecution with id %s", jobExecutionId)))));
-  }
-
 }

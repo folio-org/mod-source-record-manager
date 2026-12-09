@@ -1,38 +1,39 @@
 package org.folio.services;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
-import io.vertx.ext.unit.Async;
-import io.vertx.ext.unit.TestContext;
-import io.vertx.ext.unit.junit.RunTestOnContext;
-import io.vertx.ext.unit.junit.VertxUnitRunner;
+import io.vertx.junit5.VertxExtension;
+import io.vertx.junit5.VertxTestContext;
+import java.util.Optional;
+import java.util.UUID;
 import org.folio.dao.MappingParamsSnapshotDao;
 import org.folio.dao.MappingRulesSnapshotDao;
 import org.folio.dataimport.util.ConnectionParams;
 import org.folio.processing.mapping.defaultmapper.processor.parameters.MappingParameters;
 import org.folio.rest.jaxrs.model.Record;
 import org.folio.services.mappers.processor.MappingParametersProvider;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
-import java.util.Optional;
-import java.util.UUID;
+@ExtendWith(VertxExtension.class)
+class MappingMetadataServiceImplTest {
 
-import static org.folio.rest.impl.AbstractRestTest.CACHE_EXPIRATION_TIME;
-import static org.folio.rest.impl.AbstractRestTest.CACHE_MAX_SIZE;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.mock;
+  private static final int CACHE_EXPIRATION_TIME = 3600;
+  private static final int CACHE_MAX_SIZE = 20;
 
-@RunWith(VertxUnitRunner.class)
-public class MappingMetadataServiceImplTest {
-
-  @Rule
-  public RunTestOnContext rule = new RunTestOnContext();
   @Mock
   private MappingParametersProvider mappingParametersProvider;
   @Mock
@@ -43,9 +44,11 @@ public class MappingMetadataServiceImplTest {
   private MappingParamsSnapshotDao mappingParamsSnapshotDao;
   private MappingMetadataServiceImpl service;
 
-  @Before
-  public void before() {
-    MockitoAnnotations.openMocks(this);
+  private AutoCloseable mocks;
+
+  @BeforeEach
+  void setUp() {
+    mocks = MockitoAnnotations.openMocks(this);
     service = new MappingMetadataServiceImpl(
       mappingParametersProvider,
       mappingRuleService,
@@ -55,83 +58,95 @@ public class MappingMetadataServiceImplTest {
       CACHE_MAX_SIZE);
   }
 
+  @AfterEach
+  void tearDown() throws Exception {
+    mocks.close();
+  }
+
+  @DisplayName("should read snapshots from DB only once when mapping metadata is requested repeatedly")
   @Test
-  public void getMappingMetadataDtoAndCheckCache(TestContext context) {
-    Async async = context.async();
-    // Arrange
-    JsonObject jsonObject = new JsonObject();
-    MappingParameters mappingParameters = new MappingParameters();
+  void shouldReadSnapshotsOnce_whenMetadataIsRequestedRepeatedly(VertxTestContext context) {
+    // given
     String jobExecutionId = UUID.randomUUID().toString();
     String tenantId = UUID.randomUUID().toString();
-    ConnectionParams params = mock(ConnectionParams.class);
-    Mockito.when(params.getTenantId()).thenReturn(tenantId);
+    ConnectionParams params = connectionParamsOf(tenantId);
+    stubSnapshotsAndTheirSources(jobExecutionId, tenantId, params);
+    // when // then
+    service.getMappingMetadataDto(jobExecutionId, params)
+      .compose(dto -> {
+        assertThat(dto).isNotNull();
+        verifySnapshotsReadOnce(jobExecutionId, tenantId);
+        return service.saveMappingRulesSnapshot(jobExecutionId, Record.RecordType.MARC_BIB.toString(), tenantId);
+      })
+      .compose(ar -> service.getMappingMetadataDto(jobExecutionId, params))
+      .compose(dto -> {
+        assertThat(dto).isNotNull();
+        verifySnapshotsReadOnce(jobExecutionId, tenantId);
+        return service.saveMappingParametersSnapshot(jobExecutionId, params);
+      })
+      .compose(ar -> service.getMappingMetadataDto(jobExecutionId, params))
+      .onComplete(context.succeeding(dto -> context.verify(() -> {
+        assertThat(dto).isNotNull();
+        verifySnapshotsReadOnce(jobExecutionId, tenantId);
+        verifySourcesCalledOnce(tenantId, params);
+        context.completeNow();
+      })));
+  }
 
+  @DisplayName("should fail to save mapping rules snapshot when rules are not found")
+  @Test
+  void shouldFail_whenMappingRulesNotFound(VertxTestContext context) {
+    // given
+    String jobExecutionId = UUID.randomUUID().toString();
+    String tenantId = UUID.randomUUID().toString();
+    when(mappingRuleService.get(eq(org.folio.Record.RecordType.MARC_BIB), eq(tenantId)))
+      .thenReturn(Future.succeededFuture(Optional.empty()));
+
+    // when
+    var future = service.saveMappingRulesSnapshot(jobExecutionId, Record.RecordType.MARC_BIB.toString(), tenantId);
+
+    // then
+    future.onComplete(context.failing(cause -> context.verify(() -> {
+      assertThat(cause).hasMessage(String.format("Mapping rules are not found for tenant id '%s'", tenantId));
+      context.completeNow();
+    })));
+  }
+
+  private void verifySnapshotsReadOnce(String jobExecutionId, String tenantId) {
+    verify(mappingParamsSnapshotDao).getByJobExecutionId(jobExecutionId, tenantId);
+    verify(mappingRulesSnapshotDao).getByJobExecutionId(jobExecutionId, tenantId);
+  }
+
+  private void stubSnapshotsAndTheirSources(String jobExecutionId, String tenantId, ConnectionParams params) {
+    JsonObject jsonObject = new JsonObject();
+    MappingParameters mappingParameters = new MappingParameters();
     // Mock DAO calls that happen on the first, cache-miss call
-    Mockito.when(mappingParamsSnapshotDao.getByJobExecutionId(any(), any()))
+    when(mappingParamsSnapshotDao.getByJobExecutionId(any(), any()))
       .thenReturn(Future.succeededFuture(Optional.of(mappingParameters)));
-    Mockito.when(mappingRulesSnapshotDao.getByJobExecutionId(jobExecutionId, tenantId))
+    when(mappingRulesSnapshotDao.getByJobExecutionId(jobExecutionId, tenantId))
       .thenReturn(Future.succeededFuture(Optional.of(jsonObject)));
 
     // Mock DAO calls for SAVE operations
-    Mockito.when(mappingParamsSnapshotDao.save(any(MappingParameters.class), anyString(), anyString()))
+    when(mappingParamsSnapshotDao.save(any(MappingParameters.class), anyString(), anyString()))
       .thenReturn(Future.succeededFuture(UUID.randomUUID().toString()));
-    Mockito.when(mappingRulesSnapshotDao.save(any(JsonObject.class), anyString(), anyString()))
+    when(mappingRulesSnapshotDao.save(any(JsonObject.class), anyString(), anyString()))
       .thenReturn(Future.succeededFuture(UUID.randomUUID().toString()));
 
     // Mock provider/service calls for save operations
-    Mockito.when(mappingParametersProvider.get(any(), eq(params)))
+    when(mappingParametersProvider.get(any(), eq(params)))
       .thenReturn(Future.succeededFuture(mappingParameters));
-    Mockito.when(mappingRuleService.get(eq(org.folio.Record.RecordType.MARC_BIB), eq(tenantId)))
+    when(mappingRuleService.get(eq(org.folio.Record.RecordType.MARC_BIB), eq(tenantId)))
       .thenReturn(Future.succeededFuture(Optional.of(jsonObject)));
-
-    // Act
-    service.getMappingMetadataDto(jobExecutionId, params)
-      .compose(ar -> {
-        context.assertNotNull(ar);
-        Mockito.verify(mappingParamsSnapshotDao, Mockito.times(1)).getByJobExecutionId(jobExecutionId, tenantId);
-        Mockito.verify(mappingRulesSnapshotDao, Mockito.times(1)).getByJobExecutionId(jobExecutionId, tenantId);
-        return Future.succeededFuture();
-      })
-      .compose(ar -> service.saveMappingRulesSnapshot(jobExecutionId, Record.RecordType.MARC_BIB.toString(), tenantId))
-      .compose(ar -> service.getMappingMetadataDto(jobExecutionId, params))
-      .compose(ar -> {
-        context.assertNotNull(ar);
-        Mockito.verify(mappingParamsSnapshotDao, Mockito.times(1)).getByJobExecutionId(jobExecutionId, tenantId);
-        Mockito.verify(mappingRulesSnapshotDao, Mockito.times(1)).getByJobExecutionId(jobExecutionId, tenantId);
-        return Future.succeededFuture();
-      })
-      .compose(ar -> service.saveMappingParametersSnapshot(jobExecutionId, params))
-      .compose(ar -> service.getMappingMetadataDto(jobExecutionId, params))
-      .compose(ar -> {
-        context.assertNotNull(ar);
-        Mockito.verify(mappingParamsSnapshotDao, Mockito.times(1)).getByJobExecutionId(jobExecutionId, tenantId);
-        Mockito.verify(mappingRulesSnapshotDao, Mockito.times(1)).getByJobExecutionId(jobExecutionId, tenantId);
-
-        Mockito.verify(mappingParametersProvider, Mockito.times(1)).get(any(), eq(params));
-        Mockito.verify(mappingRuleService, Mockito.times(1)).get(org.folio.Record.RecordType.MARC_BIB, tenantId);
-        return Future.succeededFuture();
-      })
-      .onSuccess(ar -> async.complete())
-      .onFailure(context::fail);
   }
 
-  @Test
-  public void mappingRulesNotFound(TestContext context) {
-    Async async = context.async();
-    String jobExecutionId = UUID.randomUUID().toString();
-    String tenantId = UUID.randomUUID().toString();
-    Mockito.when(mappingRuleService.get(eq(org.folio.Record.RecordType.MARC_BIB), eq(tenantId)))
-      .thenReturn(Future.succeededFuture(Optional.empty()));
+  private static ConnectionParams connectionParamsOf(String tenantId) {
+    ConnectionParams params = mock(ConnectionParams.class);
+    when(params.getTenantId()).thenReturn(tenantId);
+    return params;
+  }
 
-    service.saveMappingRulesSnapshot(jobExecutionId, Record.RecordType.MARC_BIB.toString(), tenantId)
-      .onComplete(ar -> {
-        if (ar.succeeded()) {
-          context.fail();
-        } else if (ar.failed()) {
-          context.assertEquals(ar.cause().getMessage(),
-            String.format("Mapping rules are not found for tenant id '%s'", tenantId));
-          async.complete();
-        }
-      });
+  private void verifySourcesCalledOnce(String tenantId, ConnectionParams params) {
+    verify(mappingParametersProvider).get(any(), eq(params));
+    verify(mappingRuleService).get(org.folio.Record.RecordType.MARC_BIB, tenantId);
   }
 }

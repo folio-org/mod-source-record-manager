@@ -25,7 +25,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class ConsortiumDataCache {
 
-
   private static final String USER_TENANTS_PATH = "/user-tenants";
   private static final String LIMIT_PARAM = "limit=%d";
   private static final String USER_TENANTS_FIELD = "userTenants";
@@ -81,18 +80,11 @@ public class ConsortiumDataCache {
         try {
           if (RestUtil.validateAsyncResult(response, promise)) {
             JsonArray userTenants = response.result().getJson().getJsonArray(USER_TENANTS_FIELD);
-            if (userTenants.isEmpty()) {
-              promise.complete(Optional.empty());
-              return;
-            }
-
-            log.info("loadConsortiumData:: Consortium data was loaded, tenantId: '{}'", params.getTenantId());
-            JsonObject userTenant = userTenants.getJsonObject(0);
-            promise.complete(Optional.of(buildConsortiumConfig(userTenant)));
+            completeWithConsortiumConfig(userTenants, params, promise);
           } else {
             String msg = String.format("Error loading consortium data, tenantId: '%s'", params.getTenantId());
             log.warn("loadConsortiumData:: {}", msg);
-            promise.fail((msg));
+            promise.fail(msg);
           }
         } catch (Exception e) {
           log.warn("Error loading consortium data, tenantId: {}", params.getTenantId(), e);
@@ -100,6 +92,18 @@ public class ConsortiumDataCache {
         }
       });
     return promise.future().toCompletionStage().toCompletableFuture();
+  }
+
+  private void completeWithConsortiumConfig(JsonArray userTenants, ConnectionParams params,
+                                            Promise<Optional<ConsortiumConfiguration>> promise) {
+    if (userTenants.isEmpty()) {
+      promise.complete(Optional.empty());
+      return;
+    }
+
+    log.info("loadConsortiumData:: Consortium data was loaded, tenantId: '{}'", params.getTenantId());
+    JsonObject userTenant = userTenants.getJsonObject(0);
+    promise.complete(Optional.of(buildConsortiumConfig(userTenant)));
   }
 
   private ConsortiumConfiguration buildConsortiumConfig(JsonObject userTenant) {

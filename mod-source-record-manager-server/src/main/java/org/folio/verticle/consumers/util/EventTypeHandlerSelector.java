@@ -1,16 +1,15 @@
 package org.folio.verticle.consumers.util;
 
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_COMPLETED;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_INVOICE_CREATED;
+
+import java.util.List;
+import java.util.Map;
 import org.folio.DataImportEventPayload;
 import org.folio.rest.jaxrs.model.DataImportEventTypes;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
-import java.util.Map;
-
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_COMPLETED;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_ERROR;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_INVOICE_CREATED;
 
 @Component
 public class EventTypeHandlerSelector {
@@ -27,8 +26,8 @@ public class EventTypeHandlerSelector {
   public SpecificEventHandler getHandler(DataImportEventPayload eventPayload) {
     DataImportEventTypes eventType = DataImportEventTypes.valueOf(eventPayload.getEventType());
     if (DI_INVOICE_CREATED == eventType
-      || (DI_ERROR == eventType && isLastOperationIs(DI_INVOICE_CREATED.value(), eventPayload.getEventsChain()))
-      || (DI_COMPLETED == eventType && isLastOperationIs(DI_INVOICE_CREATED.value(), eventPayload.getEventsChain()))) {
+        || DI_ERROR == eventType && isLastOperationIs(DI_INVOICE_CREATED.value(), eventPayload.getEventsChain())
+        || DI_COMPLETED == eventType && isLastOperationIs(DI_INVOICE_CREATED.value(), eventPayload.getEventsChain())) {
       return handlers.get(DI_INVOICE_CREATED.value());
     }
     return handlers.get(DEFAULT_HANDLER_KEY);
@@ -38,5 +37,4 @@ public class EventTypeHandlerSelector {
     return operationsChain.stream().reduce((first, second) -> second)
       .map(s -> s.equals(eventType)).orElse(false);
   }
-
 }

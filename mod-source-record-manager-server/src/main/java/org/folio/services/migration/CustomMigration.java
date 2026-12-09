@@ -1,9 +1,8 @@
 package org.folio.services.migration;
 
 import io.vertx.core.Future;
-import org.folio.Record;
-
 import java.util.UUID;
+import org.folio.Record;
 
 public interface CustomMigration {
 

@@ -50,11 +50,6 @@ public class AuthorityMapping010LccnCustomMigration implements CustomMigration {
   }
 
   @Override
-  public String getDescription() {
-    return DESCRIPTION;
-  }
-
-  @Override
   public int getOrder() {
     return ORDER;
   }
@@ -62,6 +57,25 @@ public class AuthorityMapping010LccnCustomMigration implements CustomMigration {
   @Override
   public Record.RecordType getRecordType() {
     return MARC_AUTHORITY;
+  }
+
+  @Override
+  public String getDescription() {
+    return DESCRIPTION;
+  }
+
+  /**
+   * Create entities array of 010 field of Authority mapping rule.
+   *
+   * @return entities JsonArray
+   */
+  public JsonArray get010FieldEntityJsonArray() {
+    return JsonArray.of(
+      getEntityJsonObject(IDENTIFIER_TYPE_ID, DESCRIPTION_TYPE_ID + LCCN, SUBFIELD_A),
+      getEntityJsonObject(IDENTIFIER_VALUE, DESCRIPTION_VALUE, SUBFIELD_A),
+      getEntityJsonObject(IDENTIFIER_TYPE_ID, DESCRIPTION_TYPE_ID + CANCELED + LCCN, SUBFIELD_Z),
+      getEntityJsonObject(IDENTIFIER_VALUE, CANCELED + DESCRIPTION_VALUE, SUBFIELD_Z)
+    );
   }
 
   private JsonObject updateRules(JsonObject rules) {
@@ -78,20 +92,6 @@ public class AuthorityMapping010LccnCustomMigration implements CustomMigration {
     return rules;
   }
 
-  /**
-   * Create entities array of 010 field of Authority mapping rule
-   *
-   * @return entities JsonArray
-   */
-  public JsonArray get010FieldEntityJsonArray() {
-    return JsonArray.of(
-      getEntityJsonObject(IDENTIFIER_TYPE_ID, DESCRIPTION_TYPE_ID + LCCN, SUBFIELD_A),
-      getEntityJsonObject(IDENTIFIER_VALUE, DESCRIPTION_VALUE, SUBFIELD_A),
-      getEntityJsonObject(IDENTIFIER_TYPE_ID, DESCRIPTION_TYPE_ID + CANCELED + LCCN, SUBFIELD_Z),
-      getEntityJsonObject(IDENTIFIER_VALUE, CANCELED + DESCRIPTION_VALUE, SUBFIELD_Z)
-    );
-  }
-
   private JsonObject getEntityJsonObject(String target, String description, String subfield) {
     return JsonObject.of(
       "target", target,
@@ -103,7 +103,8 @@ public class AuthorityMapping010LccnCustomMigration implements CustomMigration {
 
   private JsonArray getRules(boolean isSubfieldA, boolean isTypeIdRules) {
     String prefix = isSubfieldA ? "" : CANCELED;
-    return JsonArray.of(JsonObject.of("conditions", isTypeIdRules ? getTypeIdConditions(prefix) : getValueConditions()));
+    return JsonArray.of(
+      JsonObject.of("conditions", isTypeIdRules ? getTypeIdConditions(prefix) : getValueConditions()));
   }
 
   private JsonArray getTypeIdConditions(String prefix) {

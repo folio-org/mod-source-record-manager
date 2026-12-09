@@ -1,25 +1,25 @@
 package org.folio.verticle;
 
-import org.folio.kafka.AsyncRecordHandler;
-import org.folio.kafka.BackPressureGauge;
-import org.folio.kafka.ProcessRecordErrorHandler;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
+import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_RAW_RECORDS_CHUNK_READ;
+import static org.springframework.beans.factory.config.BeanDefinition.SCOPE_PROTOTYPE;
 
 import java.util.Collections;
 import java.util.List;
-
+import org.folio.kafka.AsyncRecordHandler;
+import org.folio.kafka.BackPressureGauge;
+import org.folio.kafka.ProcessRecordErrorHandler;
+import org.folio.rest.impl.InitApiImpl;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
-import static org.springframework.beans.factory.config.BeanDefinition.SCOPE_PROTOTYPE;
-import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_RAW_RECORDS_CHUNK_READ;
-
 /**
  * Verticle to process raw chunks.
  * Marked with SCOPE_PROTOTYPE to support deploying more than 1 instance.
- * @see org.folio.rest.impl.InitAPIImpl
+ *
+ * @see InitApiImpl
  */
 @Component
 @Scope(SCOPE_PROTOTYPE)
@@ -47,6 +47,15 @@ public class RawMarcChunkConsumersVerticle extends AbstractConsumersVerticle<Str
   }
 
   @Override
+  public Boolean shouldAddToGlobalLoad() {
+    /*
+    since flow control will handle back pressure for this consumer, do not include its messages in the global load
+    counts.
+     */
+    return false;
+  }
+
+  @Override
   public ProcessRecordErrorHandler<String, byte[]> getErrorHandler() {
     return this.errorHandler;
   }
@@ -54,7 +63,8 @@ public class RawMarcChunkConsumersVerticle extends AbstractConsumersVerticle<Str
   @Override
   public BackPressureGauge<Integer, Integer, Integer> getBackPressureGauge() {
     if (!enableFlowControl) {
-      return null; // the default back pressure gauge function from folio-kafka-wrapper will be used if flow control feature disabled
+      // the default back pressure gauge function from folio-kafka-wrapper will be used if flow control feature disabled
+      return null;
     }
 
     /*
@@ -68,17 +78,7 @@ public class RawMarcChunkConsumersVerticle extends AbstractConsumersVerticle<Str
   }
 
   @Override
-  public Boolean shouldAddToGlobalLoad() {
-    /*
-    since flow control will handle back pressure for this consumer, do not include its messages in the global load
-    counts.
-     */
-    return false;
-  }
-
-  @Override
   public String getDeserializerClass() {
     return "org.apache.kafka.common.serialization.ByteArrayDeserializer";
   }
-
 }
