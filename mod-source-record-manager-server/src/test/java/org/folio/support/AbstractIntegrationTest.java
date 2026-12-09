@@ -21,6 +21,7 @@ import io.vertx.junit5.VertxExtension;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +40,7 @@ import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.folio.DataImportEventPayload;
 import org.folio.HttpStatus;
 import org.folio.dataimport.testsupport.io.TestResources;
 import org.folio.dataimport.testsupport.kafka.KafkaTestEventCollector;
@@ -215,15 +217,24 @@ public abstract class AbstractIntegrationTest extends BaseRestTest {
   }
 
   /**
-   * Waits until the journal consumer of the module has processed every message sent so far. An event whose job
-   * has been cleared fails the whole batch it is saved in, so tests of that consumer must not share a batch
-   * with events left over by earlier tests.
+   * Waits until the journal consumer has flushed everything it has received so far. A journal record of a job
+   * that has been cleared fails the whole batch it is saved in, so tests of that consumer must not share a batch
+   * with records left over by earlier tests. Those records arrive from Kafka and from the event bus, and the
+   * latter are not visible in the consumer lag. They are also buffered twice, by two windows of the same length.
+   * So two marker events are sent one after the other: the second is processed a whole window after the first,
+   * by when the earlier records have left both buffers.
    */
   protected void awaitJournalConsumerIdle() {
     Map<String, Object> config = Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
     try (var admin = Admin.create(config)) {
-      awaitUntil(() -> Future.succeededFuture(journalConsumerLag(admin)), lag -> lag == 0, EVENT_TIMEOUT);
+      sendMarkerAndAwaitNoLag(admin);
+      sendMarkerAndAwaitNoLag(admin);
     }
+  }
+
+  private void sendMarkerAndAwaitNoLag(Admin admin) {
+    sendEvent(journalMarkerEvent());
+    awaitUntil(() -> Future.succeededFuture(journalConsumerLag(admin)), lag -> lag == 0, EVENT_TIMEOUT);
   }
 
   @BeforeAll
@@ -339,5 +350,30 @@ public abstract class AbstractIntegrationTest extends BaseRestTest {
       .flatMap(topic -> topic.partitions().stream()
         .map(partition -> new TopicPartition(topic.name(), partition.partition())))
       .collect(Collectors.toMap(Function.identity(), partition -> OffsetSpec.latest()));
+  }
+
+  private static ProducerRecord<String, String> journalMarkerEvent() {
+    var eventType = DataImportEventTypes.DI_INVENTORY_INSTANCE_CREATED.value();
+    var jobExecutionId = UUID.randomUUID().toString();
+    // the context must be mappable: a mapping failure terminates the stream of the journal consumer
+    var instance = new JsonObject()
+      .put("id", UUID.randomUUID().toString())
+      .put("snapshotId", jobExecutionId)
+      .put("order", 0)
+      .encode();
+    var payload = new DataImportEventPayload()
+      .withEventType(eventType)
+      .withJobExecutionId(jobExecutionId)
+      .withContext(new HashMap<>(Map.of("INSTANCE", instance, "MARC_BIBLIOGRAPHIC", instance)))
+      .withTenant(TENANT_ID);
+    var event = new Event()
+      .withId(UUID.randomUUID().toString())
+      .withEventType(eventType)
+      .withEventPayload(Json.encode(payload));
+    var topic = KafkaTopicNameHelper.formatTopicName(KAFKA_ENV, getDefaultNameSpace(), TENANT_ID, eventType);
+    var marker = new ProducerRecord<>(topic, "key", Json.encode(event));
+    marker.headers().add(XOkapiHeaders.TENANT, TENANT_ID.getBytes(StandardCharsets.UTF_8));
+    marker.headers().add(XOkapiHeaders.URL, mockServerUrl().getBytes(StandardCharsets.UTF_8));
+    return marker;
   }
 }
