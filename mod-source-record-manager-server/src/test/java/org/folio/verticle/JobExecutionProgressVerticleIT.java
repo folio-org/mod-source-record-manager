@@ -2,6 +2,7 @@ package org.folio.verticle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.folio.dataimport.testsupport.vertx.VertxTestUtil.await;
+import static org.folio.dataimport.testsupport.vertx.VertxTestUtil.awaitUntil;
 import static org.folio.rest.jaxrs.model.DataImportEventTypes.DI_JOB_COMPLETED;
 import static org.folio.services.progress.JobExecutionProgressUtil.getBatchJobProgressProducer;
 import static org.mockito.ArgumentMatchers.any;
@@ -273,7 +274,10 @@ class JobExecutionProgressVerticleIT extends AbstractIntegrationTest {
   private void write(JobExecutionProgress progress) {
     var params = new ConnectionParams(Map.of(XOkapiHeaders.URL, "http://localhost:8080",
       XOkapiHeaders.TENANT, tenantId, XOkapiHeaders.TOKEN, TOKEN));
-    await(batchJobProgressProducer.write(new BatchableJobExecutionProgress(params, progress)));
+    // the verticle registers its event bus handler after it has been deployed, so the first write can find none
+    awaitUntil(() -> batchJobProgressProducer.write(new BatchableJobExecutionProgress(params, progress))
+      .map(v -> true)
+      .recover(failure -> Future.succeededFuture(false)), written -> written, EVENT_TIMEOUT);
   }
 
   private void mockJobExecutions(JobExecution child, JobExecution parent) {
