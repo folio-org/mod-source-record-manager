@@ -3,9 +3,11 @@ package org.folio.services;
 import io.vertx.core.Future;
 import java.util.List;
 import org.folio.dataimport.util.ConnectionParams;
+import org.folio.rest.jaxrs.model.InitialRecord;
 import org.folio.rest.jaxrs.model.JobExecution;
 import org.folio.rest.jaxrs.model.RawRecordsDto;
 import org.folio.rest.jaxrs.model.Record;
+import org.folio.rest.jaxrs.model.RecordsMetadata;
 
 public interface ChangeEngineService {
 
@@ -23,4 +25,20 @@ public interface ChangeEngineService {
                                                            JobExecution jobExecution, String sourceChunkId,
                                                            boolean acceptInstanceId,
                                                            ConnectionParams params);
+
+  /**
+   * Parses the initial records of a chunk without saving or publishing anything.
+   *
+   * @param rawRecords        initial records
+   * @param recordContentType content type of the records
+   * @param jobExecution      job execution the records belong to
+   * @param acceptInstanceId  whether a 999ff$i field is accepted
+   * @param sourceChunkId     id of the chunk, used for logging
+   * @return parsed records, with the error data for records that failed to parse
+   */
+  List<Record> getParsedRecordsFromInitialRecords(List<InitialRecord> rawRecords,
+                                                  RecordsMetadata.ContentType recordContentType,
+                                                  JobExecution jobExecution,
+                                                  boolean acceptInstanceId,
+                                                  String sourceChunkId);
 }

@@ -7,12 +7,7 @@ import static org.folio.rest.persist.PostgresClient.convertToPsqlStandard;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.json.JsonObject;
-import io.vertx.sqlclient.Row;
-import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Tuple;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.ws.rs.NotFoundException;
@@ -21,7 +16,6 @@ import lombok.extern.log4j.Log4j2;
 import org.apache.commons.lang3.StringUtils;
 import org.folio.dao.util.PostgresClientFactory;
 import org.folio.rest.jaxrs.model.JobExecutionSourceChunk;
-import org.folio.rest.jaxrs.model.JobExecutionSourceChunk.State;
 import org.folio.rest.persist.Criteria.Criteria;
 import org.folio.rest.persist.Criteria.Criterion;
 import org.folio.rest.persist.interfaces.Results;
@@ -43,17 +37,9 @@ public class JobExecutionSourceChunkDaoImpl implements JobExecutionSourceChunkDa
 
   private static final String ID_FIELD = "id";
   private static final String JOB_EXECUTION_ID_FIELD = "jobexecutionid";
-  private static final String CREATED_DATE_JSONB_FIELD = "createdDate";
-  private static final String STATE_JSONB_FIELD = "state";
-  private static final String CHUNK_SIZE_JSONB_FIELD = "chunkSize";
-  private static final String LAST_JSONB_FIELD = "last";
 
   private static final String IS_PROCESSING_COMPLETED_QUERY = "SELECT is_processing_completed('%s');";
-  private static final String ARE_THERE_ANY_ERRORS_DURING_PROCESSING_QUERY =
-    "SELECT processing_contains_error_chunks('%s');";
   private static final String INSERT_QUERY = "INSERT INTO %s.%s (id, jsonb, jobExecutionId) VALUES ($1, $2, $3)";
-  private static final String SELECT_QUERY =
-    "SELECT * FROM %s.%s WHERE jobExecutionId = $1 AND jsonb->>'last' = $2 OFFSET $3 LIMIT $4";
 
   private final PostgresClientFactory pgClientFactory;
 
@@ -73,21 +59,6 @@ public class JobExecutionSourceChunkDaoImpl implements JobExecutionSourceChunkDa
       log.warn("save:: Failed to save JobExecutionSourceChunk with id: {}", jobExecutionChunk.getId(), e);
       return Future.failedFuture(e);
     }
-  }
-
-  @Override
-  public Future<List<JobExecutionSourceChunk>> get(String jobExecutionId, boolean isLast, int offset, int limit,
-                                                   String tenantId) {
-    Promise<RowSet<Row>> promise = Promise.promise();
-    try {
-      String query = format(SELECT_QUERY, convertToPsqlStandard(tenantId), TABLE_NAME);
-      Tuple queryParams = Tuple.of(jobExecutionId, Boolean.toString(isLast), offset, limit);
-      pgClientFactory.createInstance(tenantId).selectRead(query, queryParams, promise::handle);
-    } catch (Exception e) {
-      log.warn("get:: Error while searching for JobExecutionSourceChunks", e);
-      promise.fail(e);
-    }
-    return promise.future().map(this::mapResultSetToJobExecutionSourceChunks);
   }
 
   @Override
@@ -156,20 +127,6 @@ public class JobExecutionSourceChunkDaoImpl implements JobExecutionSourceChunkDa
   }
 
   @Override
-  public Future<Boolean> containsErrorChunks(String jobExecutionId, String tenantId) {
-    Promise<RowSet<Row>> promise = Promise.promise();
-    try {
-      String query = String.format(ARE_THERE_ANY_ERRORS_DURING_PROCESSING_QUERY, jobExecutionId);
-      pgClientFactory.createInstance(tenantId).select(query, promise::handle);
-    } catch (Exception e) {
-      log.warn("containsErrorChunks:: Error while checking if any errors occurred for JobExecution {}", jobExecutionId,
-        e);
-      promise.fail(e);
-    }
-    return promise.future().map(resultSet -> resultSet.iterator().next().getBoolean(0));
-  }
-
-  @Override
   public Future<Boolean> deleteByJobExecutionId(String jobExecutionId, String tenantId) {
     try {
       Criteria idCrit = constructCriteria(JOB_EXECUTION_ID_FIELD, jobExecutionId).setJSONB(false);
@@ -180,21 +137,5 @@ public class JobExecutionSourceChunkDaoImpl implements JobExecutionSourceChunkDa
         e);
       return Future.failedFuture(e);
     }
-  }
-
-  private List<JobExecutionSourceChunk> mapResultSetToJobExecutionSourceChunks(RowSet<Row> resultSet) {
-    List<JobExecutionSourceChunk> result = new ArrayList<>();
-    resultSet.forEach(row -> {
-      JsonObject jsonb = row.getJsonObject("jsonb");
-      JobExecutionSourceChunk chunk = new JobExecutionSourceChunk()
-        .withId(row.getUUID(ID_FIELD).toString())
-        .withJobExecutionId(row.getUUID(JOB_EXECUTION_ID_FIELD).toString())
-        .withChunkSize(jsonb.getInteger(CHUNK_SIZE_JSONB_FIELD))
-        .withState(State.fromValue(jsonb.getString(STATE_JSONB_FIELD)))
-        .withCreatedDate(new Date(jsonb.getLong(CREATED_DATE_JSONB_FIELD)))
-        .withLast(jsonb.getBoolean(LAST_JSONB_FIELD));
-      result.add(chunk);
-    });
-    return result;
   }
 }

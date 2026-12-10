@@ -34,6 +34,7 @@ import org.folio.okapi.common.XOkapiHeaders;
 import org.folio.rest.jaxrs.model.Event;
 import org.folio.services.EventHandlingService;
 import org.folio.services.EventProcessedService;
+import org.folio.services.exceptions.DeduplicationLookupException;
 import org.folio.services.flowcontrol.RawRecordsFlowControlService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -129,7 +130,8 @@ class DataImportKafkaHandlerMockTest {
 
     // then
     assertThat(future.failed()).isTrue();
-    assertThat(future.cause()).isInstanceOf(SQLException.class);
+    assertThat(future.cause()).isInstanceOf(DeduplicationLookupException.class)
+      .hasCauseInstanceOf(SQLException.class);
     assertThat(future.isComplete()).isTrue();
     verify(eventHandlingService, never()).handle(anyString(), any(ConnectionParams.class));
   }

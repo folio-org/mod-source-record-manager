@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -171,6 +172,19 @@ public class MappingParametersProviderTest extends BaseWireMockTest {
       assertThat(ar.result()).isNull();
       context.completeNow();
     }));
+  }
+
+  @Test
+  @DisplayName("should fail when the settings request fails")
+  void shouldFail_whenSettingsRequestFails(VertxTestContext context) {
+    // given
+    WIRE_MOCK.stubFor(get(IDENTIFIER_TYPES_URL).willReturn(serverError().withBody("Timeout")));
+
+    // when
+    var future = mappingParametersProvider.get("1", okapiConnectionParams);
+
+    // then
+    future.onComplete(context.failingThenComplete());
   }
 
   /**
