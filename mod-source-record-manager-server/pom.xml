@@ -27,7 +27,7 @@
     <kafkaclients.version>4.4.0</kafkaclients.version>
     <caffeine.version>3.3.1</caffeine.version>
     <commons-lang3.version>3.22.0</commons-lang3.version>
-    <staedi.version>1.26.7</staedi.version>
+    <staedi.version>1.27.1</staedi.version>
     <marc4j.version>2.9.8</marc4j.version>
 
     <jsonassert.version>1.5.3</jsonassert.version>
@@ -37,8 +37,8 @@
 
     <aspectj-maven-plugin.version>1.14.1</aspectj-maven-plugin.version>
     <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
-    <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
-    <maven-failsafe-plugin.version>3.6.1</maven-failsafe-plugin.version>
+    <maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
+    <maven-failsafe-plugin.version>3.7.0</maven-failsafe-plugin.version>
   </properties>
 
   <dependencies>
