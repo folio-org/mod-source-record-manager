@@ -1,5 +1,5 @@
 {
-  "description": "mod-source-record-manager configuration template. Default values are calibrated against a reference bugfest environment (tebfcon-mod-source-record-manager revision 18, image 4.0.5; 3 standalone tenants and 11 consortia tenants); see ADR-0013 (Module configuration management). mod-source-record-manager is an RMB (Vert.x) storage module that manages data import jobs: it keeps job executions and journal records in PostgreSQL and drives the import pipeline through Kafka. Resource values and JVM limits must be adjusted to the target host capacity.",
+  "description": "mod-source-record-manager configuration template. Default values are calibrated against a reference bugfest environment; see ADR-0013 (Module configuration management). mod-source-record-manager is an RMB (Vert.x) storage module that manages data import jobs: it keeps job executions and journal records in PostgreSQL and drives the import pipeline through Kafka. Resource values and JVM limits must be adjusted to the target host capacity.",
   "moduleDefaults": {
     "resources": [
       {
