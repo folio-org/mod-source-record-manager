@@ -1,0 +1,573 @@
+{
+  "description": "mod-source-record-manager configuration template. Default values are calibrated against a reference bugfest environment (tebfcon-mod-source-record-manager revision 18, image 4.0.5; 3 standalone tenants and 11 consortia tenants); see ADR-0013 (Module configuration management). mod-source-record-manager is an RMB (Vert.x) storage module that manages data import jobs: it keeps job executions and journal records in PostgreSQL and drives the import pipeline through Kafka. Resource values and JVM limits must be adjusted to the target host capacity.",
+  "moduleDefaults": {
+    "resources": [
+      {
+        "name": "cpu",
+        "value": "64",
+        "description": "CPU units for the mod-source-record-manager container. Value taken from bugfest"
+      },
+      {
+        "name": "memory",
+        "value": "4500",
+        "description": "Memory hard limit for the mod-source-record-manager container in MiB. Value taken from bugfest"
+      },
+      {
+        "name": "memoryReservation",
+        "value": "4000",
+        "description": "Memory reservation (soft limit) for the mod-source-record-manager container in MiB. Value taken from bugfest"
+      }
+    ],
+    "java": [
+      {
+        "name": "xmx",
+        "value": "3000m",
+        "description": "Maximum Java heap size. Value taken from bugfest"
+      },
+      {
+        "name": "MetaspaceSize",
+        "value": "384m",
+        "description": "Threshold for the first metaspace garbage collection (not a limit). Value taken from bugfest"
+      },
+      {
+        "name": "MaxMetaspaceSize",
+        "value": "512m",
+        "description": "Maximum Java metaspace size. Value taken from bugfest"
+      }
+    ],
+    "deployment": {
+      "isHaSupported": true,
+      "replicasRecommendedCount": 2,
+      "description": "Job state is in PostgreSQL and replicas share Kafka consumer groups, so they can run side by side. Each replica keeps its own flow control counters and resets them periodically, and each replica runs the cleanup of deleted job executions, which is safe to repeat. Bugfest runs 2 replicas."
+    },
+    "kong": {
+      "timeouts": {
+        "connect": "60s",
+        "send": "60s",
+        "read": "60s"
+      },
+      "description": "Default Kong proxy timeouts are sufficient. Bugfest has no custom timeout for this module."
+    },
+    "EnvVars": [
+      {
+        "name": "DB_HOST",
+        "value": null,
+        "description": "PostgreSQL database host",
+        "type": "DB",
+        "essential": true
+      },
+      {
+        "name": "DB_PORT",
+        "value": "5432",
+        "description": "PostgreSQL database port",
+        "type": "DB",
+        "essential": true
+      },
+      {
+        "name": "DB_USERNAME",
+        "value": null,
+        "description": "PostgreSQL database username (sourced from the secret store)",
+        "type": "DB",
+        "essential": true
+      },
+      {
+        "name": "DB_PASSWORD",
+        "value": null,
+        "description": "PostgreSQL database password (sourced from the secret store)",
+        "type": "DB",
+        "essential": true
+      },
+      {
+        "name": "DB_DATABASE",
+        "value": null,
+        "description": "PostgreSQL database name that holds the per-tenant mod-source-record-manager schemas",
+        "type": "DB",
+        "essential": true
+      },
+      {
+        "name": "DB_HOST_READER",
+        "value": null,
+        "description": "Optional read replica host for read queries; used only together with DB_PORT_READER",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_PORT_READER",
+        "value": null,
+        "description": "Port of the read replica set in DB_HOST_READER",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_SERVER_PEM",
+        "value": null,
+        "description": "PEM certificate used to validate the PostgreSQL server; when set, connections require TLSv1.3",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_MAXPOOLSIZE",
+        "value": "50",
+        "description": "Maximum number of database connections per tenant that one instance opens. Value taken from bugfest; the module descriptor has 15 and the RMB default is 4",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_MAXSHAREDPOOLSIZE",
+        "value": null,
+        "description": "One connection pool limit shared by all tenants. Not set on bugfest; the RMB documentation advises against its use (RMB-1030)",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_CONNECTIONRELEASEDELAY",
+        "value": "60000",
+        "description": "Idle time in milliseconds before a pooled connection is closed; 0 keeps idle connections open (RMB default)",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_MAX_LIFETIME",
+        "value": "1800000",
+        "description": "Maximum lifetime of a pooled connection in milliseconds; 0 means unlimited (RMB default)",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_RECONNECTATTEMPTS",
+        "value": "3",
+        "description": "Number of retries when a database connection cannot be established. Value taken from bugfest; the RMB default is 0",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_RECONNECTINTERVAL",
+        "value": "1000",
+        "description": "Interval in milliseconds between reconnect attempts. Value taken from bugfest",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_QUERYTIMEOUT",
+        "value": "60000",
+        "description": "Query timeout in milliseconds, passed to the RMB database configuration (module descriptor value; not set on bugfest). RMB applies it only to operations that read this setting explicitly",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_CHARSET",
+        "value": "UTF-8",
+        "description": "Database client character set (module descriptor value; not set on bugfest)",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "DB_EXPLAIN_QUERY_THRESHOLD",
+        "value": "300000",
+        "description": "Queries slower than this many milliseconds are run again with EXPLAIN ANALYZE and logged. Value taken from bugfest, which effectively turns the analysis off; the RMB default is 1000",
+        "type": "DB",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_HOST",
+        "value": null,
+        "description": "Kafka broker host",
+        "type": "KAFKA",
+        "essential": true
+      },
+      {
+        "name": "KAFKA_PORT",
+        "value": "9092",
+        "description": "Kafka broker port",
+        "type": "KAFKA",
+        "essential": true
+      },
+      {
+        "name": "REPLICATION_FACTOR",
+        "value": "2",
+        "description": "Replication factor for the Kafka topics that this module creates. Value taken from bugfest; the module default is 1. It must not exceed the number of brokers",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "MAX_REQUEST_SIZE",
+        "value": "4000000",
+        "description": "Maximum size of a Kafka producer request in bytes. Value taken from bugfest; same as the module default",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_PRODUCER_TENANT_COLLECTION",
+        "value": "ALL",
+        "description": "Sends events to tenant collection topics that use this qualifier instead of one topic per tenant. It must match [A-Z][A-Z0-9]{0,30} and be the same for all modules. Value taken from bugfest; when it is not set, topics are per tenant",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_COMPLETED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_COMPLETED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_ERROR_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_ERROR topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_SRS_MARC_AUTHORITY_RECORD_CREATED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_SRS_MARC_AUTHORITY_RECORD_CREATED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_SRS_MARC_HOLDINGS_RECORD_CREATED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_SRS_MARC_HOLDINGS_RECORD_CREATED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_RAW_RECORDS_CHUNK_PARSED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_RAW_RECORDS_CHUNK_PARSED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_MARC_FOR_UPDATE_RECEIVED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_MARC_FOR_UPDATE_RECEIVED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_MARC_FOR_DELETE_RECEIVED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_MARC_FOR_DELETE_RECEIVED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_INCOMING_MARC_BIB_FOR_ORDER_PARSED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_INCOMING_MARC_BIB_FOR_ORDER_PARSED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_INCOMING_MARC_BIB_RECORD_PARSED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_INCOMING_MARC_BIB_RECORD_PARSED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_INCOMING_EDIFACT_RECORD_PARSED_PARTITIONS",
+        "value": "8",
+        "description": "Number of partitions of the DI_INCOMING_EDIFACT_RECORD_PARSED topic. Value taken from bugfest; the module default is 1",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "DI_JOB_COMPLETED_PARTITIONS",
+        "value": "1",
+        "description": "Number of partitions of the DI_JOB_COMPLETED topic (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.DataImportConsumer.loadLimit",
+        "value": "8",
+        "description": "Maximum number of records that one Kafka consumer processes at the same time before it pauses. Value taken from bugfest; the module default is 5",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.DataImportConsumer.globalLoadLimit",
+        "value": "64",
+        "description": "Maximum number of records in process across the consumers of one instance. Value taken from bugfest; the module default is 35",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.RawChunksKafkaHandler.maxDistributionNum",
+        "value": "100",
+        "description": "Number of distinct keys used to spread raw record chunks over partitions (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.CreatedRecordsKafkaHandler.maxDistributionNum",
+        "value": "100",
+        "description": "Number of distinct keys used to spread parsed records over partitions (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.DataImportInitConsumersVerticle.instancesNumber",
+        "value": "1",
+        "description": "Number of DataImportInitConsumersVerticle verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.RawMarcChunkConsumer.instancesNumber",
+        "value": "1",
+        "description": "Number of RawMarcChunkConsumer verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.StoredMarcChunkConsumer.instancesNumber",
+        "value": "1",
+        "description": "Number of StoredMarcChunkConsumer verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.DataImportConsumersVerticle.instancesNumber",
+        "value": "1",
+        "description": "Number of DataImportConsumersVerticle verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.DataImportJournalConsumersVerticle.instancesNumber",
+        "value": "1",
+        "description": "Number of DataImportJournalConsumersVerticle verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.JobExecutionProgressVerticle.instancesNumber",
+        "value": "1",
+        "description": "Number of JobExecutionProgressVerticle verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "srm.kafka.JobExecutionDeletion.instancesNumber",
+        "value": "1",
+        "description": "Number of JobExecutionDeletion verticle instances (module default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_TENANT_FILTER_ENABLED",
+        "value": "false",
+        "description": "Enables filtering of consumed Kafka records by tenant entitlement (library default). Keep it false: the consumers of this module do not pass a module id yet, and the library refuses to start such consumers when filtering is on",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_TENANT_FILTER_TENANT_DISABLED_STRATEGY",
+        "value": "SKIP",
+        "description": "Handling of a record for a tenant without entitlement: ACCEPT, SKIP or FAIL. Applies when KAFKA_TENANT_FILTER_ENABLED is true (library default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_TENANT_FILTER_ALL_TENANTS_DISABLED_STRATEGY",
+        "value": "FAIL",
+        "description": "Handling of a record when no tenant is entitled: ACCEPT, SKIP or FAIL. Applies when KAFKA_TENANT_FILTER_ENABLED is true (library default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_TENANT_FILTER_ENTITLEMENT_REFRESH_INTERVAL_SECONDS",
+        "value": "900",
+        "description": "Interval in seconds for refreshing the tenant entitlement cache. Applies when KAFKA_TENANT_FILTER_ENABLED is true (library default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "KAFKA_TENANT_FILTER_ENTITLEMENT_LOOKUP_TIMEOUT_SECONDS",
+        "value": "5",
+        "description": "Timeout in seconds for one tenant entitlement lookup. Applies when KAFKA_TENANT_FILTER_ENABLED is true (library default)",
+        "type": "KAFKA",
+        "essential": false
+      },
+      {
+        "name": "di.flow.control.enable",
+        "value": "true",
+        "description": "Pauses the consumption of raw record chunks while too many records are in process (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "di.flow.control.max.simultaneous.chunks",
+        "value": "2",
+        "description": "Number of raw record chunks fetched at a time when flow control is on (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "di.flow.control.records.threshold",
+        "value": "25",
+        "description": "The next chunks are fetched when fewer records than this are in process (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "di.flow.control.reset.state.interval",
+        "value": "PT1M",
+        "description": "Interval at which flow control checks its state and resumes consumers (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "chunk.processing.threshold.chunk.size",
+        "value": "100",
+        "description": "Number of records above which the parsing of a chunk is split (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "marc.holdings.batch.size",
+        "value": "100",
+        "description": "Batch size for the verification of MARC holdings records (value of application.properties)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "periodic.job.execution.permanent.delete.interval.ms",
+        "value": "86400000",
+        "description": "Interval in milliseconds of the job that permanently deletes job executions marked as deleted (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "job.execution.difference.number.of.days",
+        "value": "2",
+        "description": "Age in days after which a deleted job execution is removed permanently (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "srm.mapping.parameters.settings.limit",
+        "value": "1000",
+        "description": "Maximum number of reference records loaded for each mapping parameter (module default)",
+        "type": "FUNCTIONAL",
+        "essential": false
+      },
+      {
+        "name": "srm.metadata.cache.expiration.seconds",
+        "value": "3600",
+        "description": "Lifetime in seconds of the mapping rules and parameters caches (module default)",
+        "type": "CACHE",
+        "essential": false
+      },
+      {
+        "name": "srm.metadata.cache.max.size",
+        "value": "200",
+        "description": "Maximum number of entries in each mapping metadata cache (module default)",
+        "type": "CACHE",
+        "essential": false
+      },
+      {
+        "name": "ENV",
+        "value": null,
+        "description": "Logical deployment name used as the Kafka topic prefix; it must match the other modules. The module default is folio",
+        "type": "CONFIG",
+        "essential": true
+      },
+      {
+        "name": "OKAPI_URL",
+        "value": null,
+        "description": "Base URL (the sidecar of this module on Eureka) for tenant entitlement lookups. Used only when KAFKA_TENANT_FILTER_ENABLED is true",
+        "type": "CONFIG",
+        "essential": false
+      },
+      {
+        "name": "JAVA_OPTIONS",
+        "value": "-Dhttp.port=8082 -DSYSTEM_USER_ENABLED=false",
+        "description": "JVM options for the module process. -Dhttp.port=8082 moves the module off its default port 8081, which the Eureka sidecar uses. -DSYSTEM_USER_ENABLED=false stops the use of the system user (bugfest value; the code default is true, and an environment variable with the same name has priority). Optional property: -Dcache.consortium-data.expiration.time.seconds (default 300). Heap and metaspace sizes are in the java section",
+        "type": "CONFIG",
+        "essential": false
+      },
+      {
+        "name": "LOG4J_CONFIGURATION_FILE",
+        "value": null,
+        "description": "Location of an external Log4j2 configuration that overrides the bundled log4j2.properties",
+        "type": "CONFIG",
+        "essential": false
+      }
+    ]
+  },
+  "sidecarDefaults": {
+    "resources": [
+      {
+        "name": "cpu",
+        "value": "64",
+        "description": "CPU units for the sidecar container. Value taken from bugfest"
+      },
+      {
+        "name": "memory",
+        "value": "1024",
+        "description": "Memory hard limit for the sidecar container in MiB. Value taken from bugfest"
+      },
+      {
+        "name": "memoryReservation",
+        "value": "512",
+        "description": "Memory reservation (soft limit) for the sidecar container in MiB. Value taken from bugfest"
+      }
+    ],
+    "java": [
+      {
+        "name": "xms",
+        "value": "128m",
+        "description": "Initial Java heap size. Value taken from bugfest"
+      },
+      {
+        "name": "xmx",
+        "value": "256m",
+        "description": "Maximum Java heap size. Value taken from bugfest"
+      },
+      {
+        "name": "MaxMetaspaceSize",
+        "value": "96m",
+        "description": "Maximum Java metaspace size. Value taken from bugfest"
+      },
+      {
+        "name": "UseZGC",
+        "value": "true",
+        "description": "Use the ZGC low-pause collector. Value taken from bugfest"
+      }
+    ],
+    "EnvVars": [
+      {
+        "name": "ENV",
+        "value": null,
+        "description": "Deployment environment identifier; it must match the ENV of the module",
+        "type": "CONFIG",
+        "essential": true
+      },
+      {
+        "name": "MODULE_NAME",
+        "value": "mod-source-record-manager",
+        "description": "Name of the backend module that the sidecar fronts",
+        "type": "CONFIG",
+        "essential": true
+      },
+      {
+        "name": "MODULE_URL",
+        "value": null,
+        "description": "Internal URL (host and port) at which the sidecar reaches the mod-source-record-manager container",
+        "type": "CONFIG",
+        "essential": true
+      },
+      {
+        "name": "MODULE_VERSION",
+        "value": null,
+        "description": "Version of the mod-source-record-manager module deployed with this sidecar",
+        "type": "CONFIG",
+        "essential": true
+      }
+    ]
+  }
+}
