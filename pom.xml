@@ -25,12 +25,12 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
     <raml-module-builder.version>36.0.1</raml-module-builder.version>
-    <vertx.version>5.2.4</vertx.version>
-    <spring.version>7.1.0</spring.version>
+    <vertx.version>5.2.5</vertx.version>
+    <spring.version>7.1.1</spring.version>
     <log4j.version>2.26.1</log4j.version>
 
     <junit.version>6.1.3</junit.version>
-    <rest-assured.version>7.0.0</rest-assured.version>
+    <rest-assured.version>7.0.1</rest-assured.version>
 
     <folio-module-descriptor-validator.version>1.0.1</folio-module-descriptor-validator.version>
     <versions-maven-plugin.version>2.26.0</versions-maven-plugin.version>
